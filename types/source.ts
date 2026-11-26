@@ -2,6 +2,7 @@ export type SourceStatus = "Al día" | "Desactualizado" | "Fallo";
 
 export interface ProductoEstado {
   clave: string;
+  nombre?: string | null;
   corte_descargado: string | null;
   corte_disponible: string | null;
   ultima_verificacion: string | null;
@@ -14,6 +15,37 @@ export interface ProductoEstado {
 export interface UltimoErrorVerificacion {
   error: string;
   fecha: string;
+}
+
+export interface ExecutionSummary {
+  total: number;
+  exitosas: number;
+  fallidas: number;
+  ultimaEjecucion?: string | null;
+  duracionSegundos?: number | null;
+}
+
+export interface ImpactMetrics {
+  totalFuentes: number;
+  fuentesAutomatizadas: number;
+  fuentesConLeeme: number;
+  coberturaDocumentalPct: number;
+  oportunidadPct: number;
+  totalEjecuciones: number;
+  ejecucionesFallidas: number;
+  tasaFallosPct: number;
+}
+
+export interface SubSourceItem {
+  id: string;
+  name: string;
+  description?: string;
+  subPath: string;
+  status: SourceStatus;
+  lastUpdated: string;
+  filesCount: number;
+  hasDiccionario?: boolean;
+  hasLeeme?: boolean;
 }
 
 export interface DataSource {
@@ -36,5 +68,9 @@ export interface DataSource {
   ultimoErrorVerificacion?: UltimoErrorVerificacion | null;
   esquemaVersion?: number | null;
   tieneEstadoJson?: boolean;
+  extractor?: string | null;
+  datosPersonales?: boolean;
+  executionSummary?: ExecutionSummary;
+  subSources?: SubSourceItem[];
 }
 

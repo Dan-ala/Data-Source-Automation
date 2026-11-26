@@ -1,58 +1,24 @@
 import { NextResponse } from "next/server";
 import fs from "fs/promises";
 import path from "path";
-import { DataSource, SourceStatus, ProductoEstado, UltimoErrorVerificacion } from "@/types/source";
+import { DataSource, SourceStatus, ProductoEstado, UltimoErrorVerificacion, SubSourceItem, ExecutionSummary, ImpactMetrics } from "@/types/source";
 import { getFuentesBasePath } from "@/lib/config";
 
-// 36 Fuentes institucionales organizadas por las 6 categorías definidas por OEDE - CADIT
+// Fuentes institucionales organizadas por las 6 categorías definidas por OEDE - CADIT
 const TARGET_SOURCES = [
   // ==========================================
-  // 1. Categoría: Educación (Azul Institucional)
+  // 1. Categoría: Blue (8 fuentes priorizadas)
   // ==========================================
-  {
-    id: "icetex",
-    folder: "ICETEX",
-    name: "ICETEX",
-    fullName: "Instituto Colombiano de Crédito Educativo y Estudios Técnicos en el Exterior",
-    category: "Educación",
-    categoryColor: "border-blue-600",
-    periodicity: "Corte Semestral / Anual",
-    description: "Ingesta y consolidación de créditos activos, condonaciones y cartera estudiantil.",
-    recordsCount: 42890,
-  },
-  {
-    id: "ole",
-    folder: "OLE",
-    name: "OLE - OBSERVATORIO LABORAL",
-    fullName: "Observatorio Laboral para la Educación (Graduados e Inserción)",
-    category: "Educación",
-    categoryColor: "border-blue-600",
-    periodicity: "Corte Anual",
-    description: "Seguimiento a la vinculación formal de graduados de educación superior, tasas de cotización e ingreso base.",
-    recordsCount: 490000,
-  },
   {
     id: "sineb",
     folder: "SINEB",
     name: "SINEB",
     fullName: "Sistema Nacional de Información de Educación Básica y Media",
-    category: "Educación",
+    category: "Blue",
     categoryColor: "border-blue-600",
     periodicity: "Corte Anual",
     description: "Matrícula escolar, deserción escolar, transición a educación superior y caracterización estudiantil.",
     recordsCount: 182300,
-  },
-  {
-    id: "snies",
-    folder: "SNIES",
-    subFolder: "SNIES",
-    name: "SNIES",
-    fullName: "Sistema Nacional de Información de la Educación Superior",
-    category: "Educación",
-    categoryColor: "border-blue-600",
-    periodicity: "Corte Anual",
-    description: "Estadísticas de matrícula, oferta de programas aprobados, graduados e indicadores institucionales.",
-    recordsCount: 348200,
   },
   {
     id: "spadies",
@@ -60,219 +26,162 @@ const TARGET_SOURCES = [
     subFolder: "SPADIES",
     name: "SPADIES",
     fullName: "Sistema para la Prevención de la Deserción en la Educación Superior",
-    category: "Educación",
+    category: "Blue",
     categoryColor: "border-blue-600",
     periodicity: "Corte Semestral / Anual",
     description: "Tasas de deserción y retención estudiantil por cohorte, determinantes socioeconómicos e institucionales.",
     recordsCount: 1347000,
   },
   {
-    id: "snies_acreditacion",
+    id: "snies",
     folder: "SNIES",
-    subFolder: "Acreditacion",
-    name: "CNA - ACREDITACIÓN DE ALTA CALIDAD",
-    fullName: "Consejo Nacional de Acreditación / SNIES",
-    category: "Educación",
+    subFolder: "SNIES",
+    name: "SNIES",
+    fullName: "Sistema Nacional de Información de la Educación Superior y CNA (Acreditación)",
+    category: "Blue",
     categoryColor: "border-blue-600",
-    periodicity: "Resoluciones Mensuales / Anuales",
-    description: "Registro de programas e instituciones de educación superior con acreditación de alta calidad vigente y resoluciones.",
-    recordsCount: 4200,
+    periodicity: "Corte Anual / Resoluciones",
+    description: "Estadísticas de matrícula, oferta de programas aprobados, graduados, indicadores institucionales y acreditación de alta calidad CNA.",
+    recordsCount: 352400,
+  },
+  {
+    id: "icetex",
+    folder: "ICETEX",
+    name: "ICETEX",
+    fullName: "Instituto Colombiano de Crédito Educativo y Estudios Técnicos en el Exterior",
+    category: "Blue",
+    categoryColor: "border-blue-600",
+    periodicity: "Corte Semestral / Anual",
+    description: "Ingesta y consolidación de créditos activos, condonaciones y cartera estudiantil.",
+    recordsCount: 42890,
   },
   {
     id: "icfes",
     folder: "ICFES",
-    subFolder: "Saber_Pro",
-    name: "ICFES - SABER PRO",
-    fullName: "Instituto Colombiano para la Evaluación de la Educación",
-    category: "Educación",
+    name: "ICFES",
+    fullName: "Instituto Colombiano para la Evaluación de la Educación (Saber Pro, Saber 11, TyT, Pre Saber y 3° 5° y 9°)",
+    category: "Blue",
     categoryColor: "border-blue-600",
-    periodicity: "Corte Anual",
-    description: "Resultados agregados por competencias genéricas y específicas de evaluación Saber Pro.",
-    recordsCount: 52400,
-  },
-  {
-    id: "saber_11",
-    folder: "ICFES",
-    subFolder: "Saber_11",
-    name: "ICFES - SABER 11",
-    fullName: "Examen de Estado de la Educación Media Saber 11",
-    category: "Educación",
-    categoryColor: "border-blue-600",
-    periodicity: "Corte Semestral (11-1 y 11-2)",
-    description: "Resultados por componentes genéricos y áreas del núcleo común de bachilleres para perfilamiento de ingreso.",
-    recordsCount: 650000,
-  },
-  {
-    id: "saber_tyt",
-    folder: "ICFES",
-    subFolder: "Saber_TyT",
-    name: "ICFES - SABER TyT",
-    fullName: "Evaluación de la Educación Técnica y Tecnológica Saber TyT",
-    category: "Educación",
-    categoryColor: "border-blue-600",
-    periodicity: "Corte Semestral",
-    description: "Evaluación de competencias genéricas y específicas en formación técnica profesional y tecnológica.",
-    recordsCount: 95000,
-  },
-  {
-    id: "pre_saber",
-    folder: "ICFES",
-    subFolder: "Pre_Saber",
-    name: "ICFES - PRE SABER",
-    fullName: "Examen de Ensayo y Diagnóstico Pre Saber",
-    category: "Educación",
-    categoryColor: "border-blue-600",
-    periodicity: "Corte Semestral",
-    description: "Pruebas de ensayo y diagnóstico vocacional para estudiantes de grados 10° y 11° de educación media.",
-    recordsCount: 45000,
-  },
-  {
-    id: "saber_3_5_9",
-    folder: "ICFES",
-    subFolder: "Saber_3_5_y_9",
-    name: "ICFES - SABER 3° 5° Y 9°",
-    fullName: "Evaluación de la Educación Básica Saber 3°, 5° y 9°",
-    category: "Educación",
-    categoryColor: "border-blue-600",
-    periodicity: "Corte Periódico",
-    description: "Competencias básicas en lenguaje, matemáticas y ciudadanas en etapas tempranas de educación básica.",
-    recordsCount: 185000,
+    periodicity: "Corte Semestral / Anual",
+    description: "Resultados consolidados de pruebas de Estado: Saber Pro, Saber 11, Saber TyT, Pre Saber y Saber 3°, 5° y 9°.",
+    recordsCount: 1027400,
+    datosPersonales: true,
+    subSourcesConfig: [
+      { id: "saber_pro", subFolder: "Saber_Pro", name: "Saber Pro", description: "Competencias genéricas y específicas de educación superior." },
+      { id: "saber_11", subFolder: "Saber_11", name: "Saber 11", description: "Examen de Estado de la Educación Media para perfilamiento de ingreso." },
+      { id: "saber_tyt", subFolder: "Saber_TyT", name: "Saber TyT", description: "Evaluación de la educación técnica profesional y tecnológica." },
+      { id: "pre_saber", subFolder: "Pre_Saber", name: "Pre Saber", description: "Pruebas de ensayo y diagnóstico vocacional para grados 10° y 11°." },
+      { id: "saber_3_5_9", subFolder: "Saber_3_5_y_9", name: "Saber 3°, 5° y 9°", description: "Evaluación de competencias básicas en educación básica." },
+    ],
   },
   {
     id: "sena",
     folder: "SENA",
     name: "SENA",
     fullName: "Servicio Nacional de Aprendizaje",
-    category: "Educación",
+    category: "Blue",
     categoryColor: "border-blue-600",
     periodicity: "Corte Semestral",
     description: "Georreferenciación de centros de formación y programación de oferta académica técnica.",
     recordsCount: 15420,
   },
   {
-    id: "minciencias",
-    folder: "MINCIENCIAS",
-    name: "MINCIENCIAS",
-    fullName: "Ministerio de Ciencia, Tecnología e Innovación",
-    category: "Educación",
-    categoryColor: "border-blue-600",
-    periodicity: "Convocatorias Anuales",
-    description: "Reconocimiento y clasificación de grupos de investigación, investigadores y escalafón científico.",
-    recordsCount: 9570,
-  },
-  {
     id: "educacion_latam",
     folder: "EducacionSuperiorLatam",
     name: "EDUCACIÓN SUPERIOR LATAM",
     fullName: "Benchmarking de Sistemas Universitarios en América Latina",
-    category: "Educación",
+    category: "Blue",
     categoryColor: "border-blue-600",
     periodicity: "Corte Anual",
     description: "Estadísticas y anuarios universitarios de Argentina, Brasil, Chile, México, Perú y Uruguay.",
     recordsCount: 654000,
   },
+  {
+    id: "ole",
+    folder: "OLE",
+    name: "OLE - OBSERVATORIO LABORAL",
+    fullName: "Observatorio Laboral para la Educación (Graduados e Inserción)",
+    category: "Blue",
+    categoryColor: "border-blue-600",
+    periodicity: "Corte Anual",
+    description: "Seguimiento a la vinculación formal de graduados de educación superior, tasas de cotización e ingreso base.",
+    recordsCount: 490000,
+  },
 
   // ==========================================
-  // 2. Categoría: Rosado (Competitividad, Demografía e Impuestos)
+  // 2. Categoría: Pink (7 fuentes)
   // ==========================================
-  {
-    id: "dane",
-    folder: "DANE",
-    subFolder: "GEIH",
-    name: "DANE - GEIH / DEMOGRAFÍA",
-    fullName: "Departamento Administrativo Nacional de Estadística",
-    category: "Rosado",
-    categoryColor: "border-pink-500",
-    periodicity: "Corte Mensual / Trimestral",
-    description: "Mercado laboral, desempleo, ingresos, población por departamento y cuentas nacionales.",
-    recordsCount: 2450000,
-  },
-  {
-    id: "dane_censo",
-    folder: "DANE",
-    subFolder: "CENSO",
-    name: "DANE - CENSO POBLACIONAL",
-    fullName: "Censo Nacional de Población y Vivienda (CNPV)",
-    category: "Rosado",
-    categoryColor: "border-pink-500",
-    periodicity: "Censo Decenal / Proyecciones",
-    description: "Población total por municipio, grupos de edad, hogares, servicios públicos y caracterización socioeconómica.",
-    recordsCount: 48258494,
-  },
-  {
-    id: "dane_pib",
-    folder: "DANE",
-    subFolder: "PIB",
-    name: "DANE - PIB DEPARTAMENTAL",
-    fullName: "DANE - Cuentas Nacionales y Producto Interno Bruto Subnacional",
-    category: "Rosado",
-    categoryColor: "border-pink-500",
-    periodicity: "Corte Anual",
-    description: "Valor agregado por ramas de actividad económica, participación departamental en el PIB y crecimiento sectorial.",
-    recordsCount: 65000,
-  },
-  {
-    id: "dane_pobreza",
-    folder: "DANE",
-    subFolder: "POBREZA",
-    name: "DANE - POBREZA Y CONDICIONES DE VIDA",
-    fullName: "DANE - Medición de Pobreza Monetaria y Multidimensional",
-    category: "Rosado",
-    categoryColor: "border-pink-500",
-    periodicity: "Corte Anual",
-    description: "Incidencia de pobreza monetaria, coeficientes de Gini municipal y privaciones del Índice de Pobreza Multidimensional (IPM).",
-    recordsCount: 120000,
-  },
-  {
-    id: "dian",
-    folder: "DIAN",
-    name: "DIAN",
-    fullName: "Dirección de Impuestos y Aduanas Nacionales",
-    category: "Rosado",
-    categoryColor: "border-pink-500",
-    periodicity: "Corte Mensual / Anual",
-    description: "Recaudo tributario municipal y departamental, operaciones aduaneras, balanza comercial y formalización tributaria.",
-    recordsCount: 520000,
-  },
-  {
-    id: "idc",
-    folder: "IDC",
-    name: "IDC",
-    fullName: "Índice Departamental de Competitividad",
-    category: "Rosado",
-    categoryColor: "border-pink-500",
-    periodicity: "Corte Anual (2019-2026)",
-    description: "Métricas de competitividad subnacional, educación superior, innovación y dinamismo empresarial.",
-    recordsCount: 85200,
-  },
   {
     id: "idic",
     folder: "IDIC",
     name: "IDIC",
     fullName: "Índice Departamental de Innovación para Colombia",
-    category: "Rosado",
+    category: "Pink",
     categoryColor: "border-pink-500",
     periodicity: "Corte Anual",
     description: "Capacidades, insumos y resultados del sistema de ciencia, tecnología e innovación departamental.",
     recordsCount: 12400,
   },
   {
+    id: "idc",
+    folder: "IDC",
+    name: "IDC",
+    fullName: "Índice Departamental de Competitividad",
+    category: "Pink",
+    categoryColor: "border-pink-500",
+    periodicity: "Corte Anual (2019-2026)",
+    description: "Métricas de competitividad subnacional, educación superior, innovación y dinamismo empresarial.",
+    recordsCount: 85200,
+  },
+  {
     id: "rues",
     folder: "RUES",
     name: "RUES - CONFECÁMARAS",
     fullName: "Registro Único Empresarial y Social de las Cámaras de Comercio",
-    category: "Rosado",
+    category: "Pink",
     categoryColor: "border-pink-500",
     periodicity: "Corte Mensual / Trimestral",
     description: "Empresas activas, creación y disolución de sociedades, tejido empresarial territorial y formalidad económica.",
     recordsCount: 1850000,
+    datosPersonales: true,
+  },
+  {
+    id: "dane",
+    folder: "DANE",
+    name: "DANE",
+    fullName: "Departamento Administrativo Nacional de Estadística (Arancelería, Censo, GEIH, Micronegocios, PIB y Pobreza)",
+    category: "Pink",
+    categoryColor: "border-pink-500",
+    periodicity: "Corte Mensual / Trimestral / Anual",
+    description: "Consolidado DANE de 6 fuentes: Arancelería, Censo Poblacional, GEIH, Micronegocios, PIB Departamental y Pobreza.",
+    recordsCount: 50893494,
+    datosPersonales: true,
+    subSourcesConfig: [
+      { id: "dane_aranceleria", subFolder: "ARANCELERIA", name: "Arancelería", description: "Estadísticas arancelarias y comercio exterior." },
+      { id: "dane_censo", subFolder: "CENSO", name: "Censo Poblacional", description: "Censo Nacional de Población y Vivienda (CNPV) y proyecciones." },
+      { id: "dane_geih", subFolder: "GEIH", name: "GEIH", description: "Gran Encuesta Integrada de Hogares y mercado laboral." },
+      { id: "dane_micronegocios", subFolder: "MICRONEGOCIOS", name: "Micronegocios", description: "Encuesta de Micronegocios (EMICRON) y economía popular." },
+      { id: "dane_pib", subFolder: "PIB", name: "PIB Departamental", description: "Cuentas nacionales y Producto Interno Bruto subnacional." },
+      { id: "dane_pobreza", subFolder: "POBREZA", name: "Pobreza y Condiciones de Vida", description: "Pobreza monetaria, Gini y Pobreza Multidimensional (IPM)." },
+    ],
+  },
+  {
+    id: "dian",
+    folder: "DIAN",
+    name: "DIAN",
+    fullName: "Dirección de Impuestos y Aduanas Nacionales",
+    category: "Pink",
+    categoryColor: "border-pink-500",
+    periodicity: "Corte Mensual / Anual",
+    description: "Recaudo tributario municipal y departamental, operaciones aduaneras, balanza comercial y formalización tributaria.",
+    recordsCount: 520000,
   },
   {
     id: "estadisticas_vitales",
     folder: "Estadísticas Vitales",
     name: "ESTADÍSTICAS VITALES",
     fullName: "DANE - Estadísticas Vitales (Nacimientos y Defunciones)",
-    category: "Rosado",
+    category: "Pink",
     categoryColor: "border-pink-500",
     periodicity: "Corte Anual",
     description: "Dinámica demográfica, tasas de natalidad, fecundidad y proyecciones de cohorte de población infantil y juvenil.",
@@ -283,44 +192,22 @@ const TARGET_SOURCES = [
     folder: "GeoportalDANE",
     name: "GEOPORTAL DANE",
     fullName: "DANE - Infraestructura de Datos Espaciales y Cartografía Geoestadística",
-    category: "Rosado",
+    category: "Pink",
     categoryColor: "border-pink-500",
     periodicity: "Corte Anual",
     description: "Cartografía censal, límites político-administrativos, manzanas urbanas y distribución espacial de la población.",
     recordsCount: 112000,
   },
-  {
-    id: "inegi",
-    folder: "INEGI MEXICO",
-    name: "INEGI MÉXICO",
-    fullName: "Instituto Nacional de Estadística y Geografía de México",
-    category: "Rosado",
-    categoryColor: "border-pink-500",
-    periodicity: "Corte Anual",
-    description: "Estadísticas demográficas, laborales, educativas y de competitividad del sistema mexicano para benchmarking.",
-    recordsCount: 430000,
-  },
 
   // ==========================================
-  // 3. Categoría: Verde (Inversión, Contratación y TIC)
+  // 3. Categoría: Green (6 fuentes)
   // ==========================================
-  {
-    id: "sgr",
-    folder: "SGR",
-    name: "SGR - REGALÍAS",
-    fullName: "Sistema General de Regalías (Departamento Nacional de Planeación)",
-    category: "Verde",
-    categoryColor: "border-emerald-500",
-    periodicity: "Corte Trimestral",
-    description: "Proyectos de inversión regional aprobados, asignación presupuestal y regalías territoriales para infraestructura y educación.",
-    recordsCount: 48900,
-  },
   {
     id: "secop",
     folder: "SECOP",
     name: "SECOP - CONTRATACIÓN PÚBLICA",
     fullName: "Sistema Electrónico de Contratación Pública (Colombia Compra Eficiente)",
-    category: "Verde",
+    category: "Green",
     categoryColor: "border-emerald-500",
     periodicity: "Diario / Tiempo Real",
     description: "Licitaciones estatales, convenios interinstitucionales y contratación pública de entidades territoriales.",
@@ -331,7 +218,7 @@ const TARGET_SOURCES = [
     folder: "MINTIC",
     name: "MINTIC",
     fullName: "Ministerio de Tecnologías de la Información y las Comunicaciones",
-    category: "Verde",
+    category: "Green",
     categoryColor: "border-emerald-500",
     periodicity: "Corte Trimestral",
     description: "Accesos a internet fijo municipal, penetración tecnológica y viabilidad de modalidad virtual.",
@@ -342,22 +229,55 @@ const TARGET_SOURCES = [
     folder: "PATENTES_SIC",
     name: "PATENTES - SIC",
     fullName: "Superintendencia de Industria y Comercio (Propiedad Industrial)",
-    category: "Verde",
+    category: "Green",
     categoryColor: "border-emerald-500",
     periodicity: "Corte Trimestral / Anual",
     description: "Solicitudes y concesiones de patentes de invención, modelos de utilidad y registro de marcas por departamento.",
     recordsCount: 16500,
   },
+  {
+    id: "sgr",
+    folder: "SGR",
+    name: "SGR - REGALÍAS",
+    fullName: "Sistema General de Regalías (Departamento Nacional de Planeación)",
+    category: "Green",
+    categoryColor: "border-emerald-500",
+    periodicity: "Corte Trimestral",
+    description: "Proyectos de inversión regional aprobados, asignación presupuestal y regalías territoriales para infraestructura y educación.",
+    recordsCount: 48900,
+  },
+  {
+    id: "minciencias",
+    folder: "MINCIENCIAS",
+    name: "MINCIENCIAS",
+    fullName: "Ministerio de Ciencia, Tecnología e Innovación",
+    category: "Green",
+    categoryColor: "border-emerald-500",
+    periodicity: "Convocatorias Anuales",
+    description: "Reconocimiento y clasificación de grupos de investigación, investigadores y escalafón científico.",
+    recordsCount: 9570,
+  },
+  {
+    id: "convocatorias",
+    folder: "CONVOCATORIAS",
+    name: "CONVOCATORIAS",
+    fullName: "Convocatorias Públicas, Ciencia, Tecnología e Innovación",
+    category: "Green",
+    categoryColor: "border-emerald-500",
+    periodicity: "Por Convocatoria",
+    description: "Seguimiento a convocatorias públicas de financiamiento, investigación, innovación y desarrollo territorial.",
+    recordsCount: 0,
+  },
 
   // ==========================================
-  // 4. Categoría: Rojo (Planeación y Desarrollo Territorial)
+  // 4. Categoría: Red (Planeación y Desarrollo Territorial)
   // ==========================================
   {
     id: "terridata",
     folder: "TerriData",
     name: "TERRIDATA - DNP",
     fullName: "Sistema de Estadísticas Territoriales del DNP",
-    category: "Rojo",
+    category: "Red",
     categoryColor: "border-rose-500",
     periodicity: "Corte Semestral / Anual",
     description: "Fichas territoriales comparadas, finanzas públicas, cobertura educativa y calidad de vida municipal.",
@@ -368,7 +288,7 @@ const TARGET_SOURCES = [
     folder: "PlanesDesarrollo",
     name: "PLANES DE DESARROLLO",
     fullName: "Planes de Desarrollo Departamentales y Municipales de Colombia",
-    category: "Rojo",
+    category: "Red",
     categoryColor: "border-rose-500",
     periodicity: "Periodo Cuatrienal",
     description: "Documentos e instrumentos estratégicos de desarrollo regional para pertinencia académica institucional.",
@@ -376,14 +296,14 @@ const TARGET_SOURCES = [
   },
 
   // ==========================================
-  // 5. Categoría: Naranja (Empleo, Talento y Tendencias)
+  // 5. Categoría: Orange (Empleo, Talento y Tendencias)
   // ==========================================
   {
     id: "servicio_empleo",
     folder: "ServicioEmpleo",
     name: "SERVICIO PÚBLICO DE EMPLEO",
     fullName: "Unidad Administrativa Especial del Servicio Público de Empleo (SPE)",
-    category: "Naranja",
+    category: "Orange",
     categoryColor: "border-orange-500",
     periodicity: "Corte Mensual",
     description: "Vacantes laborales registradas, demanda de ocupaciones, perfiles requeridos y brechas de capital humano.",
@@ -394,7 +314,7 @@ const TARGET_SOURCES = [
     folder: "SIMO",
     name: "SIMO - CNSC",
     fullName: "Sistema de Apoyo para la Igualdad, el Mérito y la Oportunidad (CNSC)",
-    category: "Naranja",
+    category: "Orange",
     categoryColor: "border-orange-500",
     periodicity: "Por Convocatoria",
     description: "Oferta de empleo público de carrera administrativa, perfiles requeridos por entidades territoriales y requisitos.",
@@ -405,7 +325,7 @@ const TARGET_SOURCES = [
     folder: "Google Trends",
     name: "GOOGLE TRENDS",
     fullName: "Google Trends - Análisis de Tendencias de Búsqueda Vocacional",
-    category: "Naranja",
+    category: "Orange",
     categoryColor: "border-orange-500",
     periodicity: "Monitoreo Continuo",
     description: "Índices de interés de búsqueda y demanda digital de programas académicos, carreras universitarias y habilidades.",
@@ -413,14 +333,14 @@ const TARGET_SOURCES = [
   },
 
   // ==========================================
-  // 6. Categoría: Celeste (Salud y Turismo)
+  // 6. Categoría: Sky Blue (Salud y Turismo)
   // ==========================================
   {
     id: "reps",
     folder: "REPS",
     name: "REPS - SALUD",
     fullName: "Registro Especial de Prestadores de Servicios de Salud (Minsalud)",
-    category: "Celeste",
+    category: "Sky Blue",
     categoryColor: "border-sky-400",
     periodicity: "Corte Mensual",
     description: "Prestadores de salud habilitados, sedes, capacidad instalada y demanda de talento en ciencias de la salud.",
@@ -431,7 +351,7 @@ const TARGET_SOURCES = [
     folder: "Registro Nacional Turismo",
     name: "REGISTRO NACIONAL DE TURISMO",
     fullName: "Ministerio de Comercio, Industria y Turismo (RNT)",
-    category: "Celeste",
+    category: "Sky Blue",
     categoryColor: "border-sky-400",
     periodicity: "Corte Mensual",
     description: "Prestadores de servicios turísticos activos, agencias, hospedajes y dinamismo comercial territorial.",
@@ -468,6 +388,114 @@ async function getDirectoryStats(dirPath: string) {
   return { fileCount, latestMtime };
 }
 
+async function inspectFolderMetadata(folderPath: string): Promise<{
+  hasDiccionario: boolean;
+  hasLeeme: boolean;
+  filesCount: number;
+  lastUpdated: string;
+  status: SourceStatus;
+}> {
+  let hasDiccionario = false;
+  let hasLeeme = false;
+  let filesCount = 0;
+  let lastUpdated = "No disponible";
+  let status: SourceStatus = "Al día";
+
+  try {
+    await fs.access(folderPath);
+
+    const dictFolder = path.join(folderPath, "Diccionarios");
+    const guiaFolder = path.join(folderPath, "Guia");
+
+    try {
+      const dictFiles = await fs.readdir(dictFolder);
+      hasDiccionario = dictFiles.some(
+        (f) => f.toLowerCase().endsWith(".md") || f.toLowerCase().endsWith(".txt") || f.toLowerCase().endsWith(".xlsx")
+      );
+    } catch {
+      hasDiccionario = false;
+    }
+
+    try {
+      const guiaFiles = await fs.readdir(guiaFolder);
+      hasLeeme = guiaFiles.some(
+        (f) =>
+          f.toLowerCase().includes("leeme") ||
+          f.toLowerCase().includes("descripcion") ||
+          f.toLowerCase().endsWith(".md") ||
+          f.toLowerCase().endsWith(".txt")
+      );
+    } catch {
+      hasLeeme = false;
+    }
+
+    const stats = await getDirectoryStats(folderPath);
+    filesCount = stats.fileCount;
+
+    if (stats.latestMtime.getTime() > 0) {
+      lastUpdated = stats.latestMtime.toLocaleString("es-CO", {
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+
+      const daysDiff = (Date.now() - stats.latestMtime.getTime()) / (1000 * 60 * 60 * 24);
+      status = daysDiff > 90 ? "Desactualizado" : "Al día";
+    }
+  } catch {
+    status = "Desactualizado";
+  }
+
+  return { hasDiccionario, hasLeeme, filesCount, lastUpdated, status };
+}
+
+async function readEjecucionesSummary(folderPath: string): Promise<ExecutionSummary | undefined> {
+  const jsonlPath = path.join(folderPath, "ETL", "ejecuciones.jsonl");
+  try {
+    const raw = await fs.readFile(jsonlPath, "utf-8");
+    const lines = raw.split(/\r?\n/).filter((l) => l.trim().length > 0);
+    if (lines.length === 0) return undefined;
+
+    let exitosas = 0;
+    let fallidas = 0;
+    let ultimaEjecucion: string | null = null;
+    let duracionSegundos: number | null = null;
+
+    for (const line of lines) {
+      try {
+        const entry = JSON.parse(line);
+        const res = String(entry?.resultado || "").toLowerCase();
+        if (res === "exitoso") exitosas++;
+        else if (res === "fallido") fallidas++;
+
+        if (entry?.fecha_fin || entry?.fecha_inicio) {
+          ultimaEjecucion = entry.fecha_fin || entry.fecha_inicio;
+        }
+        if (entry?.fecha_inicio && entry?.fecha_fin) {
+          const diff = (new Date(entry.fecha_fin).getTime() - new Date(entry.fecha_inicio).getTime()) / 1000;
+          if (!isNaN(diff) && diff >= 0) {
+            duracionSegundos = Math.round(diff * 10) / 10;
+          }
+        }
+      } catch {
+        // Ignora líneas malformadas
+      }
+    }
+
+    return {
+      total: lines.length,
+      exitosas,
+      fallidas,
+      ultimaEjecucion,
+      duracionSegundos,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 export async function GET() {
   const basePath = getFuentesBasePath();
 
@@ -478,16 +506,11 @@ export async function GET() {
       ? path.join(basePath, src.folder, src.subFolder)
       : path.join(basePath, src.folder);
 
-    let hasDiccionario = false;
-    let hasLeeme = false;
-    let filesCount = 0;
-    let lastUpdatedFormatted = "No disponible";
-    let status: SourceStatus = "Al día";
-
     let estadoDetalle: string | undefined;
     let productos: ProductoEstado[] | undefined;
     let ultimoErrorVerificacion: UltimoErrorVerificacion | null | undefined;
     let esquemaVersion: number | null | undefined;
+    let extractor: string | null | undefined;
     let tieneEstadoJson = false;
 
     // 1. Leer en modo solo lectura <targetFolder>/ETL/estado.json si existe
@@ -499,6 +522,7 @@ export async function GET() {
       if (estadoData && typeof estadoData === "object") {
         tieneEstadoJson = true;
         esquemaVersion = estadoData.esquema_version ?? 1;
+        extractor = estadoData.extractor ?? null;
         ultimoErrorVerificacion = estadoData.ultimo_error_verificacion ?? null;
 
         const prodsObj = estadoData.productos;
@@ -525,6 +549,7 @@ export async function GET() {
 
               prodsList.push({
                 clave,
+                nombre: pData.nombre ?? null,
                 corte_descargado: pData.corte_descargado ?? null,
                 corte_disponible: pData.corte_disponible ?? null,
                 ultima_verificacion: pData.ultima_verificacion ?? null,
@@ -560,53 +585,48 @@ export async function GET() {
       tieneEstadoJson = false;
     }
 
-    try {
-      // 2. Verificar si existe la carpeta física
-      await fs.access(targetFolder);
+    // 2. Inspeccionar carpeta principal (existencia, diccionarios, guía, conteo y mtime)
+    const meta = await inspectFolderMetadata(targetFolder);
+    const hasDiccionario = meta.hasDiccionario;
+    const hasLeeme = meta.hasLeeme;
+    const filesCount = meta.filesCount;
+    const lastUpdatedFormatted = meta.lastUpdated;
+    let status: SourceStatus = meta.status;
 
-      // 3. Verificar existencia de diccionario y guía
-      const dictFolder = path.join(targetFolder, "Diccionarios");
-      const guiaFolder = path.join(targetFolder, "Guia");
-
-      try {
-        const dictFiles = await fs.readdir(dictFolder);
-        hasDiccionario = dictFiles.some(f => f.toLowerCase().endsWith(".md") || f.toLowerCase().endsWith(".txt") || f.toLowerCase().endsWith(".xlsx"));
-      } catch {
-        hasDiccionario = false;
+    // 3. Regla 4: Compatibilidad con status actual ("Al día" | "Desactualizado" | "Fallo"):
+    if (tieneEstadoJson && estadoDetalle) {
+      if (estadoDetalle === "al_dia") {
+        status = "Al día";
+      } else if (estadoDetalle === "fallida") {
+        status = "Fallo";
+      } else {
+        status = "Desactualizado";
       }
-
-      try {
-        const guiaFiles = await fs.readdir(guiaFolder);
-        hasLeeme = guiaFiles.some(f => f.toLowerCase().includes("leeme") || f.toLowerCase().includes("descripcion") || f.toLowerCase().endsWith(".md") || f.toLowerCase().endsWith(".txt"));
-      } catch {
-        hasLeeme = false;
-      }
-
-      // 4. Inspeccionar conteo de archivos y última fecha de modificación
-      const stats = await getDirectoryStats(targetFolder);
-      filesCount = stats.fileCount;
-
-      if (stats.latestMtime.getTime() > 0) {
-        lastUpdatedFormatted = stats.latestMtime.toLocaleString("es-CO", {
-          year: "numeric",
-          month: "2-digit",
-          day: "2-digit",
-          hour: "2-digit",
-          minute: "2-digit",
-        });
-
-        const daysDiff = (Date.now() - stats.latestMtime.getTime()) / (1000 * 60 * 60 * 24);
-        status = daysDiff > 90 ? "Desactualizado" : "Al día";
-      }
-
-      // 5. Regla 4: Compatibilidad con status actual ("Al día" | "Desactualizado"):
-      // "Al día" solo si el estado global es al_dia; en cualquier otro caso, "Desactualizado".
-      if (tieneEstadoJson && estadoDetalle) {
-        status = estadoDetalle === "al_dia" ? "Al día" : "Desactualizado";
-      }
-    } catch {
-      status = "Desactualizado";
     }
+
+    // 4. Inspeccionar sub-fuentes configuradas (ej. DANE) en modo solo lectura
+    let subSources: SubSourceItem[] | undefined;
+    if ("subSourcesConfig" in src && Array.isArray(src.subSourcesConfig)) {
+      subSources = await Promise.all(
+        src.subSourcesConfig.map(async (sub) => {
+          const subFolderPath = path.join(basePath, src.folder, sub.subFolder);
+          const subMeta = await inspectFolderMetadata(subFolderPath);
+          return {
+            id: sub.id,
+            name: sub.name,
+            description: sub.description,
+            subPath: `${src.folder}/${sub.subFolder}`,
+            status: subMeta.status,
+            lastUpdated: subMeta.lastUpdated,
+            filesCount: subMeta.filesCount,
+            hasDiccionario: subMeta.hasDiccionario,
+            hasLeeme: subMeta.hasLeeme,
+          };
+        })
+      );
+    }
+
+    const executionSummary = await readEjecucionesSummary(targetFolder);
 
     resultSources.push({
       id: src.id,
@@ -628,14 +648,41 @@ export async function GET() {
       ultimoErrorVerificacion,
       esquemaVersion,
       tieneEstadoJson,
+      extractor,
+      datosPersonales: Boolean((src as any).datosPersonales),
+      executionSummary,
+      subSources,
     });
   }
+
+  // Indicadores de impacto (Sección 6.3 del proyecto)
+  const totalFuentes = resultSources.length;
+  const automatizadas = resultSources.filter((s) => s.tieneEstadoJson || Boolean(s.extractor));
+  const fuentesAutomatizadas = automatizadas.length;
+  const fuentesConLeeme = resultSources.filter((s) => s.hasLeeme).length;
+  const automatizadasConLeeme = automatizadas.filter((s) => s.hasLeeme).length;
+  const automatizadasAlDia = automatizadas.filter((s) => s.status === "Al día").length;
+
+  const totalEjecuciones = resultSources.reduce((acc, s) => acc + (s.executionSummary?.total || 0), 0);
+  const ejecucionesFallidas = resultSources.reduce((acc, s) => acc + (s.executionSummary?.fallidas || 0), 0);
+
+  const impactMetrics: ImpactMetrics = {
+    totalFuentes,
+    fuentesAutomatizadas,
+    fuentesConLeeme,
+    coberturaDocumentalPct: fuentesAutomatizadas > 0 ? Math.round((automatizadasConLeeme / fuentesAutomatizadas) * 100) : 0,
+    oportunidadPct: fuentesAutomatizadas > 0 ? Math.round((automatizadasAlDia / fuentesAutomatizadas) * 100) : 0,
+    totalEjecuciones,
+    ejecucionesFallidas,
+    tasaFallosPct: totalEjecuciones > 0 ? Math.round((ejecucionesFallidas / totalEjecuciones) * 1000) / 10 : 0,
+  };
 
   return NextResponse.json({
     basePath,
     mode: "read-only",
     timestamp: new Date().toISOString(),
     totalSources: resultSources.length,
+    impactMetrics,
     sources: resultSources,
   });
 }

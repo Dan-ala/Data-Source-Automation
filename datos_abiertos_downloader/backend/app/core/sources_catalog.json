@@ -1,0 +1,131 @@
+{
+  "schema_version": 1,
+  "sources": {
+    "SINEB": {
+      "folder": "SINEB",
+      "display_name": "SINEB",
+      "domain": "www.datos.gov.co",
+      "frecuencia_publicacion": "anual",
+      "frecuencia_verificacion_dias": 7,
+      "format": "csv",
+      "auto_parquet_mb": 50,
+      "datasets": [
+        { "id": "cfw5-qzt5", "nombre": "Establecimientos Educativos" },
+        { "id": "ji8i-4anb", "nombre": "Estadísticas Educación (ji8i-4anb)" },
+        { "id": "sras-4t5p", "nombre": "Estadísticas Educación (sras-4t5p)" },
+        { "id": "nudc-7mev", "nombre": "Estadísticas Educación (nudc-7mev)" },
+        { "id": "v488-qa3u", "nombre": "Indicadores Educación Media" },
+        { "id": "3ncw-3qwq", "nombre": "Indicadores Infraestructura" },
+        { "id": "epkg-mphw", "nombre": "Indicadores PAE" },
+        { "id": "3y4s-dmxy", "nombre": "Indicadores Primera Infancia" },
+        { "id": "v5z5-e88h", "nombre": "Paridad Género Cobertura Bruta" },
+        { "id": "si5d-j465", "nombre": "Paridad Género Cobertura Neta" },
+        { "id": "yt9f-v2f7", "nombre": "Paridad Género Discapacidad" },
+        { "id": "icgy-a4a5", "nombre": "Paridad Género Eficiencia Interna" },
+        { "id": "f5ai-gvqt", "nombre": "Paridad Género Matrícula" },
+        { "id": "mxqg-ytrw", "nombre": "Paridad Género Étnicos" },
+        { "id": "gwn7-wfu5", "nombre": "Matriculación Género y Edad" },
+        { "id": "5c2k-ahfc", "nombre": "Bachilleres por ETC" },
+        { "id": "ctd5-5p25", "nombre": "Sedes Educativas SISE" }
+      ]
+    },
+    "PATENTES_SIC": {
+      "folder": "PATENTES_SIC",
+      "display_name": "PATENTES - SIC",
+      "domain": "www.datos.gov.co",
+      "frecuencia_publicacion": "trimestral",
+      "frecuencia_verificacion_dias": 7,
+      "format": "csv",
+      "auto_parquet_mb": 50,
+      "datasets": [
+        { "id": "w8hf-jz4a", "nombre": "Patentes Concedidas" },
+        { "id": "4vvt-vbpv", "nombre": "Patentes Presentadas" },
+        { "id": "9n7g-3red", "nombre": "Patentes Publicadas" }
+      ]
+    },
+    "ICETEX": {
+      "folder": "ICETEX",
+      "display_name": "ICETEX",
+      "domain": "www.datos.gov.co",
+      "frecuencia_publicacion": "semestral",
+      "frecuencia_verificacion_dias": 7,
+      "format": "csv",
+      "auto_parquet_mb": 50,
+      "datasets": [
+        { "id": "26bn-e42j", "nombre": "Créditos Otorgados" },
+        { "id": "nvcf-b8a3", "nombre": "Créditos Renovados" },
+        { "id": "f673-3gn8", "nombre": "Nuevos Beneficiarios" }
+      ]
+    },
+    "LATAM": {
+      "folder": "EducacionSuperiorLatam",
+      "display_name": "EDUCACIÓN SUPERIOR LATAM",
+      "domain": "www.datos.gov.co",
+      "frecuencia_publicacion": "anual",
+      "frecuencia_verificacion_dias": 15,
+      "format": "csv",
+      "auto_parquet_mb": 50,
+      "datasets": []
+    },
+    "SENA": {
+      "folder": "SENA",
+      "display_name": "SENA",
+      "domain": "www.datos.gov.co",
+      "frecuencia_publicacion": "semestral",
+      "frecuencia_verificacion_dias": 7,
+      "format": "csv",
+      "auto_parquet_mb": 50,
+      "datasets": [
+        { "id": "8cnh-7asj", "nombre": "Centros de Aprendizaje" },
+        { "id": "vv8g-8u9u", "nombre": "Programación Cursos" }
+      ]
+    },
+    "MINTIC": {
+      "folder": "MINTIC",
+      "display_name": "MINTIC",
+      "domain": "www.datos.gov.co",
+      "frecuencia_publicacion": "trimestral",
+      "frecuencia_verificacion_dias": 7,
+      "format": "csv",
+      "auto_parquet_mb": 50,
+      "datasets": [
+        { "id": "hwrp-3su3", "nombre": "Accesos Fijos a Internet" }
+      ]
+    },
+    "TURISMO": {
+      "folder": "Registro Nacional Turismo",
+      "display_name": "REGISTRO NACIONAL DE TURISMO",
+      "domain": "www.datos.gov.co",
+      "frecuencia_publicacion": "mensual",
+      "frecuencia_verificacion_dias": 7,
+      "format": "csv",
+      "auto_parquet_mb": 50,
+      "datasets": [
+        { "id": "thwd-ivmp", "nombre": "Registro Nacional de Turismo (RNT)" }
+      ]
+    },
+    "PLANESDESARROLLO": {
+      "folder": "PlanesDesarrollo",
+      "display_name": "PLANES DE DESARROLLO",
+      "domain": "www.datos.gov.co",
+      "frecuencia_publicacion": "anual",
+      "frecuencia_verificacion_dias": 15,
+      "format": "csv",
+      "auto_parquet_mb": 50,
+      "datasets": []
+    },
+    "RUES": {
+      "folder": "RUES",
+      "display_name": "RUES - CONFECÁMARAS",
+      "domain": "www.datos.gov.co",
+      "frecuencia_publicacion": "mensual",
+      "frecuencia_verificacion_dias": 7,
+      "format": "csv",
+      "auto_parquet_mb": 50,
+      "datasets": [
+        { "id": "c82u-588k", "nombre": "RUES Personas Naturales, Jurídicas y ESAL" },
+        { "id": "nb3d-v3n7", "nombre": "RUES Establecimientos" }
+      ]
+    }
+  }
+}

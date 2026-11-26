@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Sans } from "next/font/google";
 import "./globals.css";
 
@@ -9,11 +9,22 @@ const ibmPlexSans = IBM_Plex_Sans({
   display: "swap",
 });
 
+export const viewport: Viewport = {
+  themeColor: "#004A93",
+};
+
 export const metadata: Metadata = {
   title: "CADIT | Sistema de Fuentes de Datos UNIMINUTO",
   description: "Sistema de automatización, monitoreo y orquestación de fuentes de datos para la unidad CADIT de UNIMINUTO.",
+  manifest: "/manifest.json",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "DSA CADIT",
+  },
   icons: {
     icon: "/brand/CADIT-icono-cabeza.svg",
+    apple: "/brand/CADIT-icono-cabeza.svg",
   },
 };
 

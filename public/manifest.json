@@ -1,0 +1,18 @@
+{
+  "name": "DSA CADIT — Data Sources Automation",
+  "short_name": "DSA CADIT",
+  "description": "Sistema de automatización, verificación y monitoreo de fuentes de datos para CADIT UNIMINUTO.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F3F6FB",
+  "theme_color": "#004A93",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/brand/CADIT-icono-cabeza.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

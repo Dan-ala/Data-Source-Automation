@@ -11,7 +11,10 @@ import {
   XCircle, 
   Calendar,
   FolderOpen,
-  Files
+  Files,
+  Layers,
+  ShieldAlert,
+  Activity
 } from "lucide-react";
 
 interface SourceCardProps {
@@ -19,14 +22,21 @@ interface SourceCardProps {
   isUpdating: boolean;
   onUpdate: (source: DataSource) => void;
   onViewDoc?: (type: "LEEME" | "DICCIONARIO", source: DataSource) => void;
+  onViewSubSources?: (source: DataSource) => void;
 }
 
 const CATEGORY_TAG_STYLES: Record<string, string> = {
+  "Blue": "bg-blue-50 text-blue-700 border-blue-200",
   "Educación": "bg-blue-50 text-blue-700 border-blue-200",
+  "Pink": "bg-pink-50 text-pink-700 border-pink-200",
   "Rosado": "bg-pink-50 text-pink-700 border-pink-200",
+  "Green": "bg-emerald-50 text-emerald-700 border-emerald-200",
   "Verde": "bg-emerald-50 text-emerald-700 border-emerald-200",
+  "Red": "bg-rose-50 text-rose-700 border-rose-200",
   "Rojo": "bg-rose-50 text-rose-700 border-rose-200",
+  "Orange": "bg-orange-50 text-orange-700 border-orange-200",
   "Naranja": "bg-orange-50 text-orange-700 border-orange-200",
+  "Sky Blue": "bg-sky-50 text-sky-700 border-sky-200",
   "Celeste": "bg-sky-50 text-sky-700 border-sky-200",
 };
 
@@ -76,6 +86,7 @@ export const SourceCard: React.FC<SourceCardProps> = ({
   isUpdating,
   onUpdate,
   onViewDoc,
+  onViewSubSources,
 }) => {
   // Función auxiliar para renderizar el badge de estado según las directrices institucionales
   const renderStatusBadge = (status: SourceStatus) => {
@@ -151,21 +162,28 @@ export const SourceCard: React.FC<SourceCardProps> = ({
     return renderStatusBadge(source.status);
   };
 
-  const tieneEstadoDedicado = Boolean(
-    source.tieneEstadoJson || (source.productos && source.productos.length > 0)
-  );
-
   return (
     <div 
       className={`relative bg-white rounded-xl shadow-xs hover:shadow-md transition-all duration-300 border border-slate-200/90 border-t-4 ${source.categoryColor || "border-cadit-blue"} flex flex-col justify-between overflow-hidden group`}
     >
       {/* Contenido Superior de la Tarjeta */}
       <div className="p-6">
-        {/* Cabecera: Categoría y Badge de Estado */}
+        {/* Cabecera: Categoría, Ley 1581 y Badge de Estado */}
         <div className="flex items-center justify-between gap-2 mb-3">
-          <span className={`text-[11px] uppercase tracking-wider font-bold px-2.5 py-0.5 rounded border ${CATEGORY_TAG_STYLES[source.category] || "text-cadit-navy/70 bg-cadit-fog border-slate-200"}`}>
-            {source.category}
-          </span>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className={`text-[11px] uppercase tracking-wider font-bold px-2.5 py-0.5 rounded border ${CATEGORY_TAG_STYLES[source.category] || "text-cadit-navy/70 bg-cadit-fog border-slate-200"}`}>
+              {source.category}
+            </span>
+            {source.datosPersonales && (
+              <span
+                className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200"
+                title="Fuente con posibles microdatos personales (tratamiento bajo Ley 1581 de 2012; no se exponen registros individuales)"
+              >
+                <ShieldAlert className="w-3 h-3" />
+                Ley 1581
+              </span>
+            )}
+          </div>
           {renderGlobalStatusBadge()}
         </div>
 
@@ -209,6 +227,19 @@ export const SourceCard: React.FC<SourceCardProps> = ({
               <span className="font-semibold text-cadit-blue">{source.filesCount} elementos</span>
             </div>
           )}
+
+          {source.executionSummary && source.executionSummary.total > 0 && (
+            <div className="flex items-center text-xs text-slate-600">
+              <Activity className="w-3.5 h-3.5 mr-2 text-cadit-blue" />
+              <span className="font-medium text-slate-500 mr-1">Ejecuciones:</span>
+              <span className="font-semibold text-cadit-navy">
+                {source.executionSummary.exitosas}/{source.executionSummary.total} exitosas
+                {source.executionSummary.duracionSegundos !== null &&
+                  source.executionSummary.duracionSegundos !== undefined &&
+                  ` (${source.executionSummary.duracionSegundos}s)`}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Regla 5: Lista compacta de productos cuando existe estado.json */}
@@ -220,9 +251,9 @@ export const SourceCard: React.FC<SourceCardProps> = ({
               </h4>
             </div>
 
-            <div className="space-y-2">
+            <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
               {source.productos.map((prod: ProductoEstado) => {
-                const nombre = NOMBRES_PRODUCTOS[prod.clave] || prod.clave;
+                const nombre = prod.nombre || NOMBRES_PRODUCTOS[prod.clave] || prod.clave;
                 const dotColor = PRODUCT_DOT_COLOR[prod.estado] || "bg-slate-400";
                 const estadoTxt = PRODUCT_STATUS_LABEL[prod.estado] || prod.estado;
 
@@ -292,30 +323,29 @@ export const SourceCard: React.FC<SourceCardProps> = ({
 
       {/* Acciones y Botones */}
       <div className="p-6 pt-0 bg-white space-y-3">
-        {/* Regla 6: Botón deshabilitado para fuentes con estado.json / extractor dedicado */}
-        {tieneEstadoDedicado ? (
+        {source.subSources && source.subSources.length > 0 && onViewSubSources && (
           <button
             type="button"
-            disabled
-            className="w-full bg-slate-100 text-slate-400 border border-slate-200 font-semibold py-2.5 px-4 rounded-lg cursor-not-allowed text-xs flex items-center justify-center gap-2 select-none"
-            title="Esta fuente cuenta con un extractor oficial dedicado y se ejecuta desde extractores/ole (consola o GUI)"
+            onClick={() => onViewSubSources(source)}
+            className="w-full bg-cadit-blue/5 hover:bg-cadit-blue/10 text-cadit-blue border border-cadit-blue/25 font-semibold py-2 px-4 rounded-lg transition-colors text-xs flex items-center justify-center gap-2 cursor-pointer"
           >
-            <span>Se ejecuta desde extractores/ole</span>
-          </button>
-        ) : (
-          /* Botón Principal para las demás 35 fuentes */
-          <button
-            onClick={() => onUpdate(source)}
-            disabled={isUpdating}
-            className="w-full bg-cadit-yellow hover:bg-cadit-ochre active:scale-[0.99] text-cadit-navy font-bold py-2.5 px-4 rounded-lg transition-all duration-200 shadow-xs flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer text-sm"
-            title={`Ejecutar actualización y orquestación para ${source.name}`}
-          >
-            <RefreshCw 
-              className={`w-4 h-4 ${isUpdating ? "animate-spin text-cadit-navy" : "text-cadit-navy"}`} 
-            />
-            <span>{isUpdating ? "Actualizando fuente..." : "Sincronizar Fuente"}</span>
+            <Layers className="w-3.5 h-3.5" />
+            <span>Ver {source.subSources.length} sub-fuentes de {source.name}</span>
           </button>
         )}
+
+        {/* Botón Principal de Sincronización para todas las fuentes (incluyendo OLE y Datos Abiertos) */}
+        <button
+          onClick={() => onUpdate(source)}
+          disabled={isUpdating}
+          className="w-full bg-cadit-yellow hover:bg-cadit-ochre active:scale-[0.99] text-cadit-navy font-bold py-2.5 px-4 rounded-lg transition-all duration-200 shadow-xs flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer text-sm"
+          title={`Verificar y sincronizar ${source.name}`}
+        >
+          <RefreshCw
+            className={`w-4 h-4 ${isUpdating ? "animate-spin text-cadit-navy" : "text-cadit-navy"}`}
+          />
+          <span>{isUpdating ? "Verificando fuente..." : "Sincronizar Fuente"}</span>
+        </button>
 
         {/* Enlaces Secundarios: Ver LEEME y Ver Diccionario */}
         <div className="grid grid-cols-2 gap-2 pt-1">

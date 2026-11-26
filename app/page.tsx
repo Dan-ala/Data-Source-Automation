@@ -1,14 +1,16 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { DataSource } from "@/types/source";
+import { DataSource, ImpactMetrics } from "@/types/source";
 import { SourceCard } from "@/components/SourceCard";
+import { MobileSourceAccordion } from "@/components/MobileSourceAccordion";
 import { DocumentModal } from "@/components/DocumentModal";
-import { 
-  Database, 
-  CheckCircle2, 
-  AlertTriangle, 
-  Clock, 
+import { SubSourcesModal } from "@/components/SubSourcesModal";
+import { SyncConfirmModal, SyncConfirmData } from "@/components/SyncConfirmModal";
+import {
+  CheckCircle2,
+  AlertTriangle,
+  Clock,
   Search,
   Filter,
   Layers,
@@ -17,14 +19,14 @@ import {
   FolderSync,
   Info,
   Loader2,
-  LayoutGrid,
-  ListFilter
+  ListFilter,
+  X,
 } from "lucide-react";
 
-// Metadatos visuales de las 6 categorías definidas por OEDE - CADIT
 interface CategoryMeta {
   key: string;
   name: string;
+  semanticTitle: string;
   borderColor: string;
   badgeBg: string;
   badgeText: string;
@@ -34,113 +36,92 @@ interface CategoryMeta {
   description: string;
 }
 
+// Metadatos visuales de las 6 categorías definidas por OEDE - CADIT
 const CATEGORY_CONFIG: CategoryMeta[] = [
   {
-    key: "Educación",
-    name: "Educación",
+    key: "Blue",
+    name: "Blue",
+    semanticTitle: "Educación & Trayectoria",
     borderColor: "border-blue-600",
     badgeBg: "bg-blue-50",
     badgeText: "text-blue-700",
     badgeBorder: "border-blue-200",
     dotColor: "bg-blue-600",
     accentBg: "bg-blue-600/5",
-    description: "Sistemas universitarios, matrícula, pruebas de estado ICFES, retención y permanencia estudiantil.",
+    description: "SINEB, SPADIES, SNIES, ICETEX, ICFES, SENA, LATAM y OLE.",
   },
   {
-    key: "Rosado",
-    name: "Rosado",
+    key: "Pink",
+    name: "Pink",
+    semanticTitle: "Competitividad & Economía",
     borderColor: "border-pink-500",
     badgeBg: "bg-pink-50",
     badgeText: "text-pink-700",
     badgeBorder: "border-pink-200",
     dotColor: "bg-pink-500",
     accentBg: "bg-pink-500/5",
-    description: "Competitividad departamental, demografía, estadísticas vitales, mercado laboral, impuestos y censos.",
+    description: "IDIC, IDC, RUES, DANE (6 fuentes), DIAN, Estadísticas Vitales y Geoportal.",
   },
   {
-    key: "Verde",
-    name: "Verde",
+    key: "Green",
+    name: "Green",
+    semanticTitle: "Ciencia, Contratación & TIC",
     borderColor: "border-emerald-500",
     badgeBg: "bg-emerald-50",
     badgeText: "text-emerald-700",
     badgeBorder: "border-emerald-200",
     dotColor: "bg-emerald-500",
     accentBg: "bg-emerald-500/5",
-    description: "Inversión pública regional, regalías DNP, contratación estatal SECOP, conectividad TIC y patentes SIC.",
+    description: "SECOP, MINTIC, Patentes SIC, SGR, Minciencias y Convocatorias.",
   },
   {
-    key: "Rojo",
-    name: "Rojo",
+    key: "Red",
+    name: "Red",
+    semanticTitle: "Territorio & Planeación",
     borderColor: "border-rose-500",
     badgeBg: "bg-rose-50",
     badgeText: "text-rose-700",
     badgeBorder: "border-rose-200",
     dotColor: "bg-rose-500",
     accentBg: "bg-rose-500/5",
-    description: "Planeación territorial, estadísticas TerriData y planes de desarrollo departamentales y municipales.",
+    description: "TerriData DNP y Planes de Desarrollo departamentales y municipales.",
   },
   {
-    key: "Naranja",
-    name: "Naranja",
+    key: "Orange",
+    name: "Orange",
+    semanticTitle: "Empleo & Tendencias",
     borderColor: "border-orange-500",
     badgeBg: "bg-orange-50",
     badgeText: "text-orange-700",
     badgeBorder: "border-orange-200",
     dotColor: "bg-orange-500",
     accentBg: "bg-orange-500/5",
-    description: "Empleabilidad formal, demanda laboral, convocatorias públicas de mérito CNSC y tendencias digitales.",
+    description: "Servicio Público de Empleo, SIMO CNSC y Google Trends.",
   },
   {
-    key: "Celeste",
-    name: "Celeste",
+    key: "Sky Blue",
+    name: "Sky Blue",
+    semanticTitle: "Salud & Turismo",
     borderColor: "border-sky-400",
     badgeBg: "bg-sky-50",
     badgeText: "text-sky-700",
     badgeBorder: "border-sky-200",
     dotColor: "bg-sky-400",
     accentBg: "bg-sky-400/5",
-    description: "Prestadores de servicios de salud habilitados REPS y registro nacional de prestadores turísticos RNT.",
+    description: "Prestadores de servicios de salud habilitados REPS y Registro Nacional de Turismo.",
   },
 ];
 
-// 36 Fuentes institucionales organizadas en las 6 categorías oficiales
+// Fuentes institucionales organizadas en las 6 categorías oficiales
 const FALLBACK_SOURCES: DataSource[] = [
   // ==========================================
-  // 1. Educación (14 fuentes)
+  // 1. Blue (8 fuentes)
   // ==========================================
-  {
-    id: "icetex",
-    name: "ICETEX",
-    fullName: "Instituto Colombiano de Crédito Educativo y Estudios Técnicos en el Exterior",
-    category: "Educación",
-    categoryColor: "border-blue-600",
-    status: "Al día",
-    lastUpdated: "2026-10-28 14:11",
-    periodicity: "Corte Semestral / Anual",
-    description: "Ingesta y consolidación de créditos activos, condonaciones y cartera estudiantil.",
-    recordsCount: 42890,
-    filesCount: 7,
-    subPath: "ICETEX",
-  },
-  {
-    id: "ole",
-    name: "OLE - OBSERVATORIO LABORAL",
-    fullName: "Observatorio Laboral para la Educación (Graduados e Inserción)",
-    category: "Educación",
-    categoryColor: "border-blue-600",
-    status: "Al día",
-    lastUpdated: "2026-10-20 14:49",
-    periodicity: "Corte Anual",
-    description: "Seguimiento a la vinculación formal de graduados de educación superior, tasas de cotización e ingreso base.",
-    recordsCount: 490000,
-    filesCount: 4,
-    subPath: "SNIES/OLE",
-  },
   {
     id: "sineb",
     name: "SINEB",
     fullName: "Sistema Nacional de Información de Educación Básica y Media",
-    category: "Educación",
+    category: "Blue",
     categoryColor: "border-blue-600",
     status: "Al día",
     lastUpdated: "2026-10-25 09:30",
@@ -151,24 +132,10 @@ const FALLBACK_SOURCES: DataSource[] = [
     subPath: "SINEB",
   },
   {
-    id: "snies",
-    name: "SNIES",
-    fullName: "Sistema Nacional de Información de la Educación Superior",
-    category: "Educación",
-    categoryColor: "border-blue-600",
-    status: "Al día",
-    lastUpdated: "2026-10-26 09:57",
-    periodicity: "Corte Anual",
-    description: "Estadísticas de matrícula, oferta de programas aprobados, graduados e indicadores SPADIES/OLE.",
-    recordsCount: 348200,
-    filesCount: 75,
-    subPath: "SNIES",
-  },
-  {
     id: "spadies",
     name: "SPADIES",
     fullName: "Sistema para la Prevención de la Deserción en la Educación Superior",
-    category: "Educación",
+    category: "Blue",
     categoryColor: "border-blue-600",
     status: "Al día",
     lastUpdated: "2026-10-21 16:44",
@@ -179,94 +146,59 @@ const FALLBACK_SOURCES: DataSource[] = [
     subPath: "SNIES/SPADIES",
   },
   {
-    id: "snies_acreditacion",
-    name: "CNA - ACREDITACIÓN DE ALTA CALIDAD",
-    fullName: "Consejo Nacional de Acreditación / SNIES",
-    category: "Educación",
+    id: "snies",
+    name: "SNIES",
+    fullName: "Sistema Nacional de Información de la Educación Superior y CNA (Acreditación)",
+    category: "Blue",
     categoryColor: "border-blue-600",
     status: "Al día",
-    lastUpdated: "2026-10-26 10:00",
-    periodicity: "Resoluciones Mensuales / Anuales",
-    description: "Registro de programas e instituciones de educación superior con acreditación de alta calidad vigente y resoluciones.",
-    recordsCount: 4200,
-    filesCount: 5,
-    subPath: "SNIES/Acreditacion",
+    lastUpdated: "2026-10-26 09:57",
+    periodicity: "Corte Anual / Resoluciones",
+    description: "Estadísticas de matrícula, oferta de programas aprobados, graduados, indicadores institucionales y acreditación de alta calidad CNA.",
+    recordsCount: 352400,
+    filesCount: 80,
+    subPath: "SNIES/SNIES",
+  },
+  {
+    id: "icetex",
+    name: "ICETEX",
+    fullName: "Instituto Colombiano de Crédito Educativo y Estudios Técnicos en el Exterior",
+    category: "Blue",
+    categoryColor: "border-blue-600",
+    status: "Al día",
+    lastUpdated: "2026-10-28 14:11",
+    periodicity: "Corte Semestral / Anual",
+    description: "Ingesta y consolidación de créditos activos, condonaciones y cartera estudiantil.",
+    recordsCount: 42890,
+    filesCount: 7,
+    subPath: "ICETEX",
   },
   {
     id: "icfes",
-    name: "ICFES - SABER PRO",
-    fullName: "Instituto Colombiano para la Evaluación de la Educación",
-    category: "Educación",
+    name: "ICFES",
+    fullName: "Instituto Colombiano para la Evaluación de la Educación (Saber Pro, Saber 11, TyT, Pre Saber y 3° 5° y 9°)",
+    category: "Blue",
     categoryColor: "border-blue-600",
     status: "Al día",
     lastUpdated: "2026-10-22 12:34",
-    periodicity: "Corte Anual",
-    description: "Resultados agregados por competencias genéricas y específicas de evaluación Saber Pro.",
-    recordsCount: 52400,
-    filesCount: 52,
-    subPath: "ICFES/Saber_Pro",
-  },
-  {
-    id: "saber_11",
-    name: "ICFES - SABER 11",
-    fullName: "Examen de Estado de la Educación Media Saber 11",
-    category: "Educación",
-    categoryColor: "border-blue-600",
-    status: "Al día",
-    lastUpdated: "2026-10-22 11:38",
-    periodicity: "Corte Semestral (11-1 y 11-2)",
-    description: "Resultados por componentes genéricos y áreas del núcleo común de bachilleres para perfilamiento de ingreso.",
-    recordsCount: 650000,
-    filesCount: 55,
-    subPath: "ICFES/Saber_11",
-  },
-  {
-    id: "saber_tyt",
-    name: "ICFES - SABER TyT",
-    fullName: "Evaluación de la Educación Técnica y Tecnológica Saber TyT",
-    category: "Educación",
-    categoryColor: "border-blue-600",
-    status: "Al día",
-    lastUpdated: "2026-10-22 10:55",
-    periodicity: "Corte Semestral",
-    description: "Evaluación de competencias genéricas y específicas en formación técnica profesional y tecnológica.",
-    recordsCount: 95000,
-    filesCount: 21,
-    subPath: "ICFES/Saber_TyT",
-  },
-  {
-    id: "pre_saber",
-    name: "ICFES - PRE SABER",
-    fullName: "Examen de Ensayo y Diagnóstico Pre Saber",
-    category: "Educación",
-    categoryColor: "border-blue-600",
-    status: "Al día",
-    lastUpdated: "2026-10-22 11:04",
-    periodicity: "Corte Semestral",
-    description: "Pruebas de ensayo y diagnóstico vocacional para estudiantes de grados 10° y 11° de educación media.",
-    recordsCount: 45000,
-    filesCount: 20,
-    subPath: "ICFES/Pre_Saber",
-  },
-  {
-    id: "saber_3_5_9",
-    name: "ICFES - SABER 3° 5° Y 9°",
-    fullName: "Evaluación de la Educación Básica Saber 3°, 5° y 9°",
-    category: "Educación",
-    categoryColor: "border-blue-600",
-    status: "Al día",
-    lastUpdated: "2026-10-22 11:00",
-    periodicity: "Corte Periódico",
-    description: "Competencias básicas en lenguaje, matemáticas y ciudadanas en etapas tempranas de educación básica.",
-    recordsCount: 185000,
-    filesCount: 391,
-    subPath: "ICFES/Saber_3_5_y_9",
+    periodicity: "Corte Semestral / Anual",
+    description: "Resultados consolidados de pruebas de Estado: Saber Pro, Saber 11, Saber TyT, Pre Saber y Saber 3°, 5° y 9°.",
+    recordsCount: 1027400,
+    filesCount: 539,
+    subPath: "ICFES",
+    subSources: [
+      { id: "saber_pro", name: "Saber Pro", description: "Competencias genéricas y específicas de educación superior.", subPath: "ICFES/Saber_Pro", status: "Al día", lastUpdated: "2026-10-22 12:34", filesCount: 52 },
+      { id: "saber_11", name: "Saber 11", description: "Examen de Estado de la Educación Media para perfilamiento de ingreso.", subPath: "ICFES/Saber_11", status: "Al día", lastUpdated: "2026-10-22 11:38", filesCount: 55 },
+      { id: "saber_tyt", name: "Saber TyT", description: "Evaluación de la educación técnica profesional y tecnológica.", subPath: "ICFES/Saber_TyT", status: "Al día", lastUpdated: "2026-10-22 10:55", filesCount: 21 },
+      { id: "pre_saber", name: "Pre Saber", description: "Pruebas de ensayo y diagnóstico vocacional para grados 10° y 11°.", subPath: "ICFES/Pre_Saber", status: "Al día", lastUpdated: "2026-10-22 11:04", filesCount: 20 },
+      { id: "saber_3_5_9", name: "Saber 3°, 5° y 9°", description: "Evaluación de competencias básicas en educación básica.", subPath: "ICFES/Saber_3_5_y_9", status: "Al día", lastUpdated: "2026-10-22 11:00", filesCount: 391 },
+    ],
   },
   {
     id: "sena",
     name: "SENA",
     fullName: "Servicio Nacional de Aprendizaje",
-    category: "Educación",
+    category: "Blue",
     categoryColor: "border-blue-600",
     status: "Al día",
     lastUpdated: "2026-10-26 15:58",
@@ -277,24 +209,10 @@ const FALLBACK_SOURCES: DataSource[] = [
     subPath: "SENA",
   },
   {
-    id: "minciencias",
-    name: "MINCIENCIAS",
-    fullName: "Ministerio de Ciencia, Tecnología e Innovación",
-    category: "Educación",
-    categoryColor: "border-blue-600",
-    status: "Al día",
-    lastUpdated: "2026-10-19 15:30",
-    periodicity: "Convocatorias Anuales",
-    description: "Reconocimiento y clasificación de grupos de investigación, investigadores y escalafón científico.",
-    recordsCount: 9570,
-    filesCount: 3,
-    subPath: "MINCIENCIAS",
-  },
-  {
     id: "educacion_latam",
     name: "EDUCACIÓN SUPERIOR LATAM",
     fullName: "Benchmarking de Sistemas Universitarios en América Latina",
-    category: "Educación",
+    category: "Blue",
     categoryColor: "border-blue-600",
     status: "Al día",
     lastUpdated: "2026-10-28 13:56",
@@ -304,99 +222,29 @@ const FALLBACK_SOURCES: DataSource[] = [
     filesCount: 613,
     subPath: "EducacionSuperiorLatam",
   },
+  {
+    id: "ole",
+    name: "OLE - OBSERVATORIO LABORAL",
+    fullName: "Observatorio Laboral para la Educación (Graduados e Inserción)",
+    category: "Blue",
+    categoryColor: "border-blue-600",
+    status: "Al día",
+    lastUpdated: "2026-10-20 14:49",
+    periodicity: "Corte Anual",
+    description: "Seguimiento a la vinculación formal de graduados de educación superior, tasas de cotización e ingreso base.",
+    recordsCount: 490000,
+    filesCount: 4,
+    subPath: "OLE",
+  },
 
   // ==========================================
-  // 2. Rosado (11 fuentes)
+  // 2. Pink (7 fuentes)
   // ==========================================
-  {
-    id: "dane",
-    name: "DANE - GEIH / DEMOGRAFÍA",
-    fullName: "Departamento Administrativo Nacional de Estadística",
-    category: "Rosado",
-    categoryColor: "border-pink-500",
-    status: "Al día",
-    lastUpdated: "2026-10-27 16:50",
-    periodicity: "Corte Mensual / Trimestral",
-    description: "Mercado laboral, desempleo, ingresos, población por departamento y cuentas nacionales.",
-    recordsCount: 2450000,
-    filesCount: 7,
-    subPath: "DANE/GEIH",
-  },
-  {
-    id: "dane_censo",
-    name: "DANE - CENSO POBLACIONAL",
-    fullName: "Censo Nacional de Población y Vivienda (CNPV)",
-    category: "Rosado",
-    categoryColor: "border-pink-500",
-    status: "Al día",
-    lastUpdated: "2026-10-27 15:00",
-    periodicity: "Censo Decenal / Proyecciones",
-    description: "Población total por municipio, grupos de edad, hogares, servicios públicos y caracterización socioeconómica.",
-    recordsCount: 48258494,
-    filesCount: 1,
-    subPath: "DANE/CENSO",
-  },
-  {
-    id: "dane_pib",
-    name: "DANE - PIB DEPARTAMENTAL",
-    fullName: "DANE - Cuentas Nacionales y Producto Interno Bruto Subnacional",
-    category: "Rosado",
-    categoryColor: "border-pink-500",
-    status: "Al día",
-    lastUpdated: "2026-10-27 15:00",
-    periodicity: "Corte Anual",
-    description: "Valor agregado por ramas de actividad económica, participación departamental en el PIB y crecimiento sectorial.",
-    recordsCount: 65000,
-    filesCount: 1,
-    subPath: "DANE/PIB",
-  },
-  {
-    id: "dane_pobreza",
-    name: "DANE - POBREZA Y CONDICIONES DE VIDA",
-    fullName: "DANE - Medición de Pobreza Monetaria y Multidimensional",
-    category: "Rosado",
-    categoryColor: "border-pink-500",
-    status: "Al día",
-    lastUpdated: "2026-10-27 15:00",
-    periodicity: "Corte Anual",
-    description: "Incidencia de pobreza monetaria, coeficientes de Gini municipal y privaciones del Índice de Pobreza Multidimensional (IPM).",
-    recordsCount: 120000,
-    filesCount: 1,
-    subPath: "DANE/POBREZA",
-  },
-  {
-    id: "dian",
-    name: "DIAN",
-    fullName: "Dirección de Impuestos y Aduanas Nacionales",
-    category: "Rosado",
-    categoryColor: "border-pink-500",
-    status: "Al día",
-    lastUpdated: "2026-10-28 12:00",
-    periodicity: "Corte Mensual / Anual",
-    description: "Recaudo tributario municipal y departamental, operaciones aduaneras, balanza comercial y formalización tributaria.",
-    recordsCount: 520000,
-    filesCount: 1,
-    subPath: "DIAN",
-  },
-  {
-    id: "idc",
-    name: "IDC",
-    fullName: "Índice Departamental de Competitividad",
-    category: "Rosado",
-    categoryColor: "border-pink-500",
-    status: "Al día",
-    lastUpdated: "2026-10-28 15:00",
-    periodicity: "Corte Anual (2019-2026)",
-    description: "Métricas de competitividad subnacional, educación superior, innovación y dinamismo empresarial.",
-    recordsCount: 85200,
-    filesCount: 81,
-    subPath: "IDC",
-  },
   {
     id: "idic",
     name: "IDIC",
     fullName: "Índice Departamental de Innovación para Colombia",
-    category: "Rosado",
+    category: "Pink",
     categoryColor: "border-pink-500",
     status: "Al día",
     lastUpdated: "2026-10-26 11:20",
@@ -407,10 +255,24 @@ const FALLBACK_SOURCES: DataSource[] = [
     subPath: "IDIC",
   },
   {
+    id: "idc",
+    name: "IDC",
+    fullName: "Índice Departamental de Competitividad",
+    category: "Pink",
+    categoryColor: "border-pink-500",
+    status: "Al día",
+    lastUpdated: "2026-10-28 15:00",
+    periodicity: "Corte Anual (2019-2026)",
+    description: "Métricas de competitividad subnacional, educación superior, innovación y dinamismo empresarial.",
+    recordsCount: 85200,
+    filesCount: 81,
+    subPath: "IDC",
+  },
+  {
     id: "rues",
     name: "RUES - CONFECÁMARAS",
     fullName: "Registro Único Empresarial y Social de las Cámaras de Comercio",
-    category: "Rosado",
+    category: "Pink",
     categoryColor: "border-pink-500",
     status: "Al día",
     lastUpdated: "2026-10-28 12:00",
@@ -421,10 +283,46 @@ const FALLBACK_SOURCES: DataSource[] = [
     subPath: "RUES",
   },
   {
+    id: "dane",
+    name: "DANE",
+    fullName: "Departamento Administrativo Nacional de Estadística (Arancelería, Censo, GEIH, Micronegocios, PIB y Pobreza)",
+    category: "Pink",
+    categoryColor: "border-pink-500",
+    status: "Al día",
+    lastUpdated: "2026-10-27 16:50",
+    periodicity: "Corte Mensual / Trimestral / Anual",
+    description: "Consolidado DANE de 6 fuentes: Arancelería, Censo Poblacional, GEIH, Micronegocios, PIB Departamental y Pobreza.",
+    recordsCount: 50893494,
+    filesCount: 10,
+    subPath: "DANE",
+    subSources: [
+      { id: "dane_aranceleria", name: "Arancelería", description: "Estadísticas arancelarias y comercio exterior.", subPath: "DANE/ARANCELERIA", status: "Al día", lastUpdated: "2026-10-27 15:00", filesCount: 1 },
+      { id: "dane_censo", name: "Censo Poblacional", description: "Censo Nacional de Población y Vivienda (CNPV) y proyecciones.", subPath: "DANE/CENSO", status: "Al día", lastUpdated: "2026-10-27 15:00", filesCount: 1 },
+      { id: "dane_geih", name: "GEIH", description: "Gran Encuesta Integrada de Hogares y mercado laboral.", subPath: "DANE/GEIH", status: "Al día", lastUpdated: "2026-10-27 16:50", filesCount: 7 },
+      { id: "dane_micronegocios", name: "Micronegocios", description: "Encuesta de Micronegocios (EMICRON) y economía popular.", subPath: "DANE/MICRONEGOCIOS", status: "Al día", lastUpdated: "2026-10-27 15:00", filesCount: 1 },
+      { id: "dane_pib", name: "PIB Departamental", description: "Cuentas nacionales y Producto Interno Bruto subnacional.", subPath: "DANE/PIB", status: "Al día", lastUpdated: "2026-10-27 15:00", filesCount: 1 },
+      { id: "dane_pobreza", name: "Pobreza y Condiciones de Vida", description: "Pobreza monetaria, Gini y Pobreza Multidimensional (IPM).", subPath: "DANE/POBREZA", status: "Al día", lastUpdated: "2026-10-27 15:00", filesCount: 1 },
+    ],
+  },
+  {
+    id: "dian",
+    name: "DIAN",
+    fullName: "Dirección de Impuestos y Aduanas Nacionales",
+    category: "Pink",
+    categoryColor: "border-pink-500",
+    status: "Al día",
+    lastUpdated: "2026-10-28 12:00",
+    periodicity: "Corte Mensual / Anual",
+    description: "Recaudo tributario municipal y departamental, operaciones aduaneras, balanza comercial y formalización tributaria.",
+    recordsCount: 520000,
+    filesCount: 1,
+    subPath: "DIAN",
+  },
+  {
     id: "estadisticas_vitales",
     name: "ESTADÍSTICAS VITALES",
     fullName: "DANE - Estadísticas Vitales (Nacimientos y Defunciones)",
-    category: "Rosado",
+    category: "Pink",
     categoryColor: "border-pink-500",
     status: "Al día",
     lastUpdated: "2026-10-28 12:00",
@@ -438,7 +336,7 @@ const FALLBACK_SOURCES: DataSource[] = [
     id: "geoportal_dane",
     name: "GEOPORTAL DANE",
     fullName: "DANE - Infraestructura de Datos Espaciales y Cartografía Geoestadística",
-    category: "Rosado",
+    category: "Pink",
     categoryColor: "border-pink-500",
     status: "Al día",
     lastUpdated: "2026-10-28 12:00",
@@ -448,43 +346,15 @@ const FALLBACK_SOURCES: DataSource[] = [
     filesCount: 1,
     subPath: "GeoportalDANE",
   },
-  {
-    id: "inegi",
-    name: "INEGI MÉXICO",
-    fullName: "Instituto Nacional de Estadística y Geografía de México",
-    category: "Rosado",
-    categoryColor: "border-pink-500",
-    status: "Al día",
-    lastUpdated: "2026-10-28 12:00",
-    periodicity: "Corte Anual",
-    description: "Estadísticas demográficas, laborales, educativas y de competitividad del sistema mexicano para benchmarking.",
-    recordsCount: 430000,
-    filesCount: 1,
-    subPath: "INEGI MEXICO",
-  },
 
   // ==========================================
-  // 3. Verde (4 fuentes)
+  // 3. Green (6 fuentes)
   // ==========================================
-  {
-    id: "sgr",
-    name: "SGR - REGALÍAS",
-    fullName: "Sistema General de Regalías (Departamento Nacional de Planeación)",
-    category: "Verde",
-    categoryColor: "border-emerald-500",
-    status: "Al día",
-    lastUpdated: "2026-10-28 12:00",
-    periodicity: "Corte Trimestral",
-    description: "Proyectos de inversión regional aprobados, asignación presupuestal y regalías territoriales para infraestructura y educación.",
-    recordsCount: 48900,
-    filesCount: 1,
-    subPath: "SGR",
-  },
   {
     id: "secop",
     name: "SECOP - CONTRATACIÓN PÚBLICA",
     fullName: "Sistema Electrónico de Contratación Pública (Colombia Compra Eficiente)",
-    category: "Verde",
+    category: "Green",
     categoryColor: "border-emerald-500",
     status: "Al día",
     lastUpdated: "2026-10-25 14:00",
@@ -498,7 +368,7 @@ const FALLBACK_SOURCES: DataSource[] = [
     id: "mintic",
     name: "MINTIC",
     fullName: "Ministerio de Tecnologías de la Información y las Comunicaciones",
-    category: "Verde",
+    category: "Green",
     categoryColor: "border-emerald-500",
     status: "Al día",
     lastUpdated: "2026-10-19 14:40",
@@ -512,7 +382,7 @@ const FALLBACK_SOURCES: DataSource[] = [
     id: "patentes_sic",
     name: "PATENTES - SIC",
     fullName: "Superintendencia de Industria y Comercio (Propiedad Industrial)",
-    category: "Verde",
+    category: "Green",
     categoryColor: "border-emerald-500",
     status: "Al día",
     lastUpdated: "2026-10-28 12:00",
@@ -522,15 +392,57 @@ const FALLBACK_SOURCES: DataSource[] = [
     filesCount: 1,
     subPath: "PATENTES_SIC",
   },
+  {
+    id: "sgr",
+    name: "SGR - REGALÍAS",
+    fullName: "Sistema General de Regalías (Departamento Nacional de Planeación)",
+    category: "Green",
+    categoryColor: "border-emerald-500",
+    status: "Al día",
+    lastUpdated: "2026-10-28 12:00",
+    periodicity: "Corte Trimestral",
+    description: "Proyectos de inversión regional aprobados, asignación presupuestal y regalías territoriales para infraestructura y educación.",
+    recordsCount: 48900,
+    filesCount: 1,
+    subPath: "SGR",
+  },
+  {
+    id: "minciencias",
+    name: "MINCIENCIAS",
+    fullName: "Ministerio de Ciencia, Tecnología e Innovación",
+    category: "Green",
+    categoryColor: "border-emerald-500",
+    status: "Al día",
+    lastUpdated: "2026-10-19 15:30",
+    periodicity: "Convocatorias Anuales",
+    description: "Reconocimiento y clasificación de grupos de investigación, investigadores y escalafón científico.",
+    recordsCount: 9570,
+    filesCount: 3,
+    subPath: "MINCIENCIAS",
+  },
+  {
+    id: "convocatorias",
+    name: "CONVOCATORIAS",
+    fullName: "Convocatorias Públicas, Ciencia, Tecnología e Innovación",
+    category: "Green",
+    categoryColor: "border-emerald-500",
+    status: "Al día",
+    lastUpdated: "No disponible",
+    periodicity: "Por Convocatoria",
+    description: "Seguimiento a convocatorias públicas de financiamiento, investigación, innovación y desarrollo territorial.",
+    recordsCount: 0,
+    filesCount: 0,
+    subPath: "CONVOCATORIAS",
+  },
 
   // ==========================================
-  // 4. Rojo (2 fuentes)
+  // 4. Red (2 fuentes)
   // ==========================================
   {
     id: "terridata",
     name: "TERRIDATA - DNP",
     fullName: "Sistema de Estadísticas Territoriales del DNP",
-    category: "Rojo",
+    category: "Red",
     categoryColor: "border-rose-500",
     status: "Al día",
     lastUpdated: "2026-10-26 17:30",
@@ -544,7 +456,7 @@ const FALLBACK_SOURCES: DataSource[] = [
     id: "planes_desarrollo",
     name: "PLANES DE DESARROLLO",
     fullName: "Planes de Desarrollo Departamentales y Municipales de Colombia",
-    category: "Rojo",
+    category: "Red",
     categoryColor: "border-rose-500",
     status: "Al día",
     lastUpdated: "2026-10-27 16:45",
@@ -556,13 +468,13 @@ const FALLBACK_SOURCES: DataSource[] = [
   },
 
   // ==========================================
-  // 5. Naranja (3 fuentes)
+  // 5. Orange (3 fuentes)
   // ==========================================
   {
     id: "servicio_empleo",
     name: "SERVICIO PÚBLICO DE EMPLEO",
     fullName: "Unidad Administrativa Especial del Servicio Público de Empleo (SPE)",
-    category: "Naranja",
+    category: "Orange",
     categoryColor: "border-orange-500",
     status: "Al día",
     lastUpdated: "2026-10-28 12:00",
@@ -576,7 +488,7 @@ const FALLBACK_SOURCES: DataSource[] = [
     id: "simo",
     name: "SIMO - CNSC",
     fullName: "Sistema de Apoyo para la Igualdad, el Mérito y la Oportunidad (CNSC)",
-    category: "Naranja",
+    category: "Orange",
     categoryColor: "border-orange-500",
     status: "Al día",
     lastUpdated: "2026-10-28 12:00",
@@ -590,7 +502,7 @@ const FALLBACK_SOURCES: DataSource[] = [
     id: "google_trends",
     name: "GOOGLE TRENDS",
     fullName: "Google Trends - Análisis de Tendencias de Búsqueda Vocacional",
-    category: "Naranja",
+    category: "Orange",
     categoryColor: "border-orange-500",
     status: "Al día",
     lastUpdated: "2026-10-28 12:00",
@@ -602,13 +514,13 @@ const FALLBACK_SOURCES: DataSource[] = [
   },
 
   // ==========================================
-  // 6. Celeste (2 fuentes)
+  // 6. Sky Blue (2 fuentes)
   // ==========================================
   {
     id: "reps",
     name: "REPS - SALUD",
     fullName: "Registro Especial de Prestadores de Servicios de Salud (Minsalud)",
-    category: "Celeste",
+    category: "Sky Blue",
     categoryColor: "border-sky-400",
     status: "Al día",
     lastUpdated: "2026-10-28 12:00",
@@ -622,7 +534,7 @@ const FALLBACK_SOURCES: DataSource[] = [
     id: "rnt",
     name: "REGISTRO NACIONAL DE TURISMO",
     fullName: "Ministerio de Comercio, Industria y Turismo (RNT)",
-    category: "Celeste",
+    category: "Sky Blue",
     categoryColor: "border-sky-400",
     status: "Al día",
     lastUpdated: "2026-10-09 11:15",
@@ -636,13 +548,14 @@ const FALLBACK_SOURCES: DataSource[] = [
 
 export default function DashboardPage() {
   const [sources, setSources] = useState<DataSource[]>(FALLBACK_SOURCES);
+  const [impactMetrics, setImpactMetrics] = useState<ImpactMetrics | null>(null);
   const [loadingSources, setLoadingSources] = useState<boolean>(true);
   const [repoPath, setRepoPath] = useState<string>("");
   const [updatingSources, setUpdatingSources] = useState<Record<string, boolean>>({});
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("TODOS");
-  const [categoryFilter, setCategoryFilter] = useState<string>("TODAS");
-  const [viewMode, setViewMode] = useState<"secciones" | "rejilla">("secciones");
+  // Por defecto inicia en "Blue" (8 tarjetas) para evitar un scroll largo de las 28 fuentes
+  const [categoryFilter, setCategoryFilter] = useState<string>("Blue");
   
   // Estado para la notificación flotante
   const [toast, setToast] = useState<{ message: string; type: "success" | "error" } | null>(null);
@@ -658,6 +571,12 @@ export default function DashboardPage() {
     source: null,
   });
 
+  // Estado para el modal de sub-fuentes (ej. DANE)
+  const [subSourcesModalSource, setSubSourcesModalSource] = useState<DataSource | null>(null);
+  const [checkingDatosAbiertos, setCheckingDatosAbiertos] = useState(false);
+  const [syncConfirmData, setSyncConfirmData] = useState<SyncConfirmData | null>(null);
+  const [confirmDownloading, setConfirmDownloading] = useState(false);
+
   // Carga inicial dinámica desde el repositorio institucional externo en modo solo lectura
   const fetchSources = async () => {
     setLoadingSources(true);
@@ -667,6 +586,9 @@ export default function DashboardPage() {
         const data = await res.json();
         if (data.sources && Array.isArray(data.sources) && data.sources.length > 0) {
           setSources(data.sources);
+        }
+        if (data.impactMetrics) {
+          setImpactMetrics(data.impactMetrics);
         }
         if (data.basePath) {
           setRepoPath(data.basePath);
@@ -683,7 +605,7 @@ export default function DashboardPage() {
     fetchSources();
   }, []);
 
-  // Manejador del flujo de actualización mediante la API de Next.js
+  // Manejador del flujo de verificación previa -> confirmación -> descarga
   const handleUpdateSource = async (source: DataSource) => {
     setUpdatingSources((prev) => ({ ...prev, [source.id]: true }));
 
@@ -691,40 +613,123 @@ export default function DashboardPage() {
       const response = await fetch("/api/update", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sourceName: source.name }),
+        body: JSON.stringify({
+          sourceId: source.id,
+          sourceName: source.name,
+          action: "check",
+        }),
       });
 
       const data = await response.json();
 
-      if (response.ok && data.status === "success") {
-        setSources((prev) =>
-          prev.map((item) =>
-            item.id === source.id
-              ? {
-                  ...item,
-                  status: "Al día",
-                  lastUpdated: data.fecha || new Date().toLocaleString("es-CO"),
-                }
-              : item
-          )
-        );
+      if (response.ok && (data.status === "success" || data.status === "warning")) {
+        await fetchSources();
+
+        if (data.requiresConfirmation && data.checkSummary) {
+          setSyncConfirmData({
+            source,
+            originLabel: data.checkSummary.originLabel || "Fuente externa",
+            pendingItems: data.checkSummary.pendingItems || [],
+          });
+          return;
+        }
 
         setToast({
-          message: `¡${source.name} sincronizado con éxito! Pipeline y diccionarios verificados.`,
-          type: "success",
+          message:
+            data.status === "warning"
+              ? `${source.name} verificado con alertas/fallos. Revisa la sección de Fallos o la tarjeta.`
+              : `¡${source.name} ya está al día! No hay nueva data pendiente por descargar.`,
+          type: data.status === "warning" ? "error" : "success",
         });
       } else {
         throw new Error(data.message || "Error en el servidor");
       }
     } catch (error: any) {
-      console.error("Error al sincronizar fuente:", error);
+      console.error("Error al verificar fuente:", error);
       setToast({
-        message: `Fallo al sincronizar ${source.name}: ${error.message || "Error de conexión"}`,
+        message: `Fallo al verificar ${source.name}: ${error.message || "Error de conexión"}`,
         type: "error",
       });
     } finally {
       setUpdatingSources((prev) => ({ ...prev, [source.id]: false }));
       setTimeout(() => setToast(null), 4000);
+    }
+  };
+
+  // Ejecuta la descarga real después de que el usuario confirma en el modal
+  const handleConfirmSyncDownload = async (source: DataSource) => {
+    setConfirmDownloading(true);
+    try {
+      const response = await fetch("/api/update", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sourceId: source.id,
+          sourceName: source.name,
+          action: "sync",
+        }),
+      });
+      const data = await response.json();
+      await fetchSources();
+      setSyncConfirmData(null);
+
+      if (response.ok && (data.status === "success" || data.status === "warning")) {
+        setToast({
+          message:
+            data.status === "warning"
+              ? `${source.name} finalizó con alertas/fallos. Revisa la sección de Fallos.`
+              : `¡${source.name} descargado y actualizado! Estado y LEEME al día.`,
+          type: data.status === "warning" ? "error" : "success",
+        });
+      } else {
+        throw new Error(data.message || "Error en la descarga");
+      }
+    } catch (error: any) {
+      setSyncConfirmData(null);
+      setToast({
+        message: `Error al descargar ${source.name}: ${error.message || "Error de conexión"}`,
+        type: "error",
+      });
+    } finally {
+      setConfirmDownloading(false);
+      setTimeout(() => setToast(null), 4500);
+    }
+  };
+
+  // Evaluar las 9 fuentes de Datos Abiertos contra datos.gov.co y refrescar el tablero
+  const handleVerifyDatosAbiertos = async () => {
+    setCheckingDatosAbiertos(true);
+    try {
+      const response = await fetch("/api/update", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sourceId: "DATOS_ABIERTOS_ALL",
+          sourceName: "DATOS_ABIERTOS_ALL",
+          action: "check",
+        }),
+      });
+      const data = await response.json();
+      await fetchSources();
+      if (response.ok) {
+        setToast({
+          message:
+            data.status === "warning"
+              ? "Verificación completada con algunos fallos. Revisa el indicador de Fallos."
+              : "Las 9 fuentes de Datos Abiertos fueron evaluadas en tiempo real.",
+          type: data.status === "warning" ? "error" : "success",
+        });
+      } else {
+        throw new Error(data.message || "Error al verificar Datos Abiertos");
+      }
+    } catch (error: any) {
+      setToast({
+        message: `Error al verificar Datos Abiertos: ${error.message || "Error de conexión"}`,
+        type: "error",
+      });
+    } finally {
+      setCheckingDatosAbiertos(false);
+      setTimeout(() => setToast(null), 4500);
     }
   };
 
@@ -743,7 +748,8 @@ export default function DashboardPage() {
   const outdatedCount = sources.filter((s) => s.status === "Desactualizado").length;
   const failureCount = sources.filter((s) => s.status === "Fallo").length;
 
-  // Filtrado de fuentes por búsqueda, estado y categoría
+  // Filtrado de fuentes: si hay búsqueda o filtro de estado activo, busca en las 28 fuentes; si no, respeta la pestaña activa
+  const isGlobalSearchOrStatus = searchTerm.trim() !== "" || statusFilter !== "TODOS";
   const filteredSources = sources.filter((src) => {
     const matchesSearch =
       src.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -752,7 +758,9 @@ export default function DashboardPage() {
     const matchesStatus =
       statusFilter === "TODOS" || src.status === statusFilter;
     const matchesCategory =
-      categoryFilter === "TODAS" || src.category.toLowerCase() === categoryFilter.toLowerCase();
+      isGlobalSearchOrStatus ||
+      categoryFilter === "TODAS" ||
+      src.category.toLowerCase() === categoryFilter.toLowerCase();
     return matchesSearch && matchesStatus && matchesCategory;
   });
 
@@ -785,73 +793,69 @@ export default function DashboardPage() {
 
       {/* Header Oficial CADIT - UNIMINUTO (Azul #004A93 + Búho en Pixel Art + Acento Amarillo #FFD300) */}
       <header className="bg-cadit-blue text-white shadow-lg border-b-4 border-cadit-yellow">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
             {/* Logo de Marca CADIT y Titular */}
             <div className="flex items-center gap-4">
               <div className="p-1.5 bg-cadit-navy/40 rounded-xl border border-white/10 shrink-0">
-                <img 
-                  src="/brand/CADIT-logo-horizontal-negativo.svg" 
-                  alt="CADIT UNIMINUTO" 
-                  className="h-10 w-auto object-contain"
+                <img
+                  src="/brand/CADIT-logo-horizontal-negativo.svg"
+                  alt="CADIT UNIMINUTO"
+                  className="h-9 w-auto object-contain"
                 />
               </div>
 
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[10px] uppercase tracking-widest font-extrabold text-cadit-navy bg-cadit-yellow px-2 py-0.5 rounded">
                     UNIMINUTO
                   </span>
                   <span className="text-xs text-white/90 font-medium">
                     Vicerrectoría Académica • OEDE
                   </span>
-                  <span className="text-xs text-emerald-300 flex items-center gap-1 ml-2">
+                  <span className="text-xs text-emerald-300 flex items-center gap-1 ml-1">
                     <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
                     Solo Lectura
                   </span>
                 </div>
-                <h1 className="text-2xl font-bold tracking-tight text-white mt-1">
+                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white mt-0.5">
                   Data Sources Automation <span className="text-cadit-yellow font-normal">(DSA)</span>
                 </h1>
-                <p className="text-xs text-white/80">
-                  Panel de Consulta, Metadatos, ETL y Diccionarios de Fuentes Institucionales
-                </p>
               </div>
             </div>
 
             {/* Acciones Rápidas */}
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
+                type="button"
                 onClick={fetchSources}
                 disabled={loadingSources}
                 className="bg-white/10 hover:bg-white/20 text-white font-semibold px-3 py-2 rounded-lg text-xs flex items-center gap-2 transition-all border border-white/20 active:scale-95 cursor-pointer"
                 title="Recargar metadatos desde el repositorio de red"
               >
                 <FolderSync className={`w-3.5 h-3.5 ${loadingSources ? "animate-spin" : ""}`} />
-                <span>Refrescar Fuentes</span>
+                <span>Refrescar</span>
               </button>
 
               <button
-                onClick={() => {
-                  sources.forEach((s) => {
-                    if (s.status !== "Al día") handleUpdateSource(s);
-                  });
-                }}
-                className="bg-cadit-yellow hover:bg-cadit-ochre text-cadit-navy font-bold px-4 py-2 rounded-lg text-xs flex items-center gap-2 transition-all shadow-md active:scale-95 cursor-pointer"
-                title="Sincronizar fuentes pendientes"
+                type="button"
+                onClick={handleVerifyDatosAbiertos}
+                disabled={checkingDatosAbiertos}
+                className="bg-cadit-yellow hover:bg-cadit-ochre text-cadit-navy font-bold px-4 py-2 rounded-lg text-xs flex items-center gap-2 transition-all shadow-md active:scale-95 disabled:opacity-60 cursor-pointer"
+                title="Evalúa en datos.gov.co el estado real (Al día, Desactualizado o Fallo) de las 9 fuentes de Datos Abiertos"
               >
-                <RefreshCw className="w-3.5 h-3.5 text-cadit-navy" />
-                <span>Sincronizar Pendientes</span>
+                <RefreshCw className={`w-3.5 h-3.5 text-cadit-navy ${checkingDatosAbiertos ? "animate-spin" : ""}`} />
+                <span>{checkingDatosAbiertos ? "Evaluando Datos Abiertos..." : "Evaluar Datos Abiertos"}</span>
               </button>
             </div>
           </div>
 
-          {/* Barra Informativa de Ruta de Repositorio de Red */}
-          <div className="mt-3 pt-3 border-t border-white/15 flex flex-wrap items-center justify-between text-[11px] text-white/80 gap-2">
-            <div className="flex items-center gap-2">
+          {/* Barra Informativa de Ruta de Repositorio de Red (oculta en móvil para ahorrar espacio) */}
+          <div className="hidden sm:flex mt-3 pt-2.5 border-t border-white/15 flex-wrap items-center justify-between text-[11px] text-white/80 gap-2">
+            <div className="flex items-center gap-2 min-w-0">
               <Info className="w-3.5 h-3.5 text-cadit-yellow shrink-0" />
               <span>Repositorio activo:</span>
-              <code className="bg-cadit-navy/60 px-2 py-0.5 rounded text-cadit-yellow font-mono text-[10px]">
+              <code className="bg-cadit-navy/60 px-2 py-0.5 rounded text-cadit-yellow font-mono text-[10px] truncate">
                 {repoPath || "Detectando repositorio FUENTES_T..."}
               </code>
             </div>
@@ -863,110 +867,137 @@ export default function DashboardPage() {
       </header>
 
       {/* Main Content Area */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex-1 w-full space-y-6">
-        {/* KPI Summary Cards */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <div className="bg-white rounded-xl p-4 shadow-xs border border-slate-200/80 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Total Fuentes</p>
-              <p className="text-2xl font-black text-cadit-navy mt-1">{totalSources}</p>
-            </div>
-            <div className="p-3 bg-cadit-fog rounded-lg text-cadit-blue">
-              <Layers className="w-5 h-5" />
-            </div>
-          </div>
-
-          <div className="bg-white rounded-xl p-4 shadow-xs border border-slate-200/80 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Al Día</p>
-              <p className="text-2xl font-black text-emerald-600 mt-1">{upToDateCount}</p>
-            </div>
-            <div className="p-3 bg-emerald-50 text-emerald-600 rounded-lg border border-emerald-100">
-              <CheckCircle2 className="w-5 h-5" />
-            </div>
-          </div>
-
-          <div className="bg-white rounded-xl p-4 shadow-xs border border-slate-200/80 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Desactualizadas</p>
-              <p className="text-2xl font-black text-amber-700 mt-1">{outdatedCount}</p>
-            </div>
-            <div className="p-3 bg-amber-50 text-amber-600 rounded-lg border border-cadit-yellow">
-              <Clock className="w-5 h-5" />
-            </div>
-          </div>
-
-          <div className="bg-white rounded-xl p-4 shadow-xs border border-slate-200/80 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Con Fallo</p>
-              <p className="text-2xl font-black text-[#E30613] mt-1">{failureCount}</p>
-            </div>
-            <div className="p-3 bg-red-50 text-[#E30613] rounded-lg border border-red-100">
-              <AlertTriangle className="w-5 h-5" />
-            </div>
-          </div>
-        </div>
-
-        {/* Barra de Filtro por Categorías (Las 6 Categorías OEDE - CADIT) */}
-        <div className="bg-white rounded-xl p-4 shadow-xs border border-slate-200/80 space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-            <div className="flex items-center gap-2 text-xs font-bold text-cadit-navy uppercase tracking-wider">
-              <ListFilter className="w-4 h-4 text-cadit-blue" />
-              <span>Categorías Temáticas Institucionales</span>
-            </div>
-            
-            {/* Toggle de Modo de Vista */}
-            <div className="flex items-center gap-1 bg-cadit-fog p-1 rounded-lg border border-slate-200 self-start sm:self-auto">
-              <button
-                onClick={() => setViewMode("secciones")}
-                className={`px-2.5 py-1 rounded text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
-                  viewMode === "secciones"
-                    ? "bg-white text-cadit-navy shadow-xs font-bold"
-                    : "text-slate-500 hover:text-cadit-navy"
-                }`}
-                title="Ver fuentes divididas por secciones"
-              >
-                <Layers className="w-3.5 h-3.5" />
-                <span>Por Secciones</span>
-              </button>
-              <button
-                onClick={() => setViewMode("rejilla")}
-                className={`px-2.5 py-1 rounded text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
-                  viewMode === "rejilla"
-                    ? "bg-white text-cadit-navy shadow-xs font-bold"
-                    : "text-slate-500 hover:text-cadit-navy"
-                }`}
-                title="Ver todas las fuentes en rejilla unificada"
-              >
-                <LayoutGrid className="w-3.5 h-3.5" />
-                <span>Rejilla Continua</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Botones de Categorías */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 pt-0.5">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex-1 w-full space-y-5">
+        {/* KPI Summary: 4 chips en 1 fila en móvil (< md) y 4 tarjetas completas en escritorio (>= md) */}
+        <div className="grid grid-cols-4 gap-1.5 md:hidden">
+          {([
+            { key: "TODOS", label: "Total", count: totalSources, color: "text-cadit-navy" },
+            { key: "Al día", label: "Al día", count: upToDateCount, color: "text-emerald-600" },
+            { key: "Desactualizado", label: "Desact.", count: outdatedCount, color: "text-amber-700" },
+            { key: "Fallo", label: "Fallos", count: failureCount, color: "text-[#E30613]" },
+          ] as const).map((item) => (
             <button
-              onClick={() => setCategoryFilter("TODAS")}
-              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap flex items-center gap-2 cursor-pointer ${
-                categoryFilter === "TODAS"
-                  ? "bg-cadit-navy text-white shadow-xs"
-                  : "bg-cadit-fog text-cadit-navy hover:bg-slate-200/80"
+              key={item.key}
+              type="button"
+              onClick={() => setStatusFilter(statusFilter === item.key && item.key !== "TODOS" ? "TODOS" : item.key)}
+              className={`bg-white rounded-xl py-2 px-1.5 border text-center shadow-2xs cursor-pointer ${
+                statusFilter === item.key ? "border-cadit-blue ring-1 ring-cadit-blue/30" : "border-slate-200/80"
               }`}
             >
-              <span>Todas las Categorías</span>
-              <span className={`text-[11px] px-1.5 py-0.2 rounded-full ${categoryFilter === "TODAS" ? "bg-white/20 text-white" : "bg-slate-200 text-slate-700"}`}>
-                {totalSources}
-              </span>
+              <span className={`text-base font-black block leading-tight ${item.color}`}>{item.count}</span>
+              <span className="text-[10px] font-semibold text-slate-500">{item.label}</span>
             </button>
+          ))}
+        </div>
 
+        <div className="hidden md:grid md:grid-cols-4 gap-4">
+          <button
+            type="button"
+            onClick={() => setStatusFilter("TODOS")}
+            className={`text-left bg-white rounded-xl p-3.5 sm:p-4 shadow-xs border flex items-center justify-between transition-all cursor-pointer ${
+              statusFilter === "TODOS" ? "border-cadit-blue ring-1 ring-cadit-blue/30" : "border-slate-200/80 hover:border-slate-300"
+            }`}
+          >
+            <div>
+              <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Total Fuentes</p>
+              <p className="text-2xl font-black text-cadit-navy mt-0.5">{totalSources}</p>
+            </div>
+            <div className="p-2.5 bg-cadit-fog rounded-lg text-cadit-blue">
+              <Layers className="w-5 h-5" />
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setStatusFilter(statusFilter === "Al día" ? "TODOS" : "Al día")}
+            className={`text-left bg-white rounded-xl p-3.5 sm:p-4 shadow-xs border flex items-center justify-between transition-all cursor-pointer ${
+              statusFilter === "Al día" ? "border-emerald-500 ring-1 ring-emerald-500/30" : "border-slate-200/80 hover:border-slate-300"
+            }`}
+          >
+            <div>
+              <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Al Día</p>
+              <p className="text-2xl font-black text-emerald-600 mt-0.5">{upToDateCount}</p>
+            </div>
+            <div className="p-2.5 bg-emerald-50 text-emerald-600 rounded-lg border border-emerald-100">
+              <CheckCircle2 className="w-5 h-5" />
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setStatusFilter(statusFilter === "Desactualizado" ? "TODOS" : "Desactualizado")}
+            className={`text-left bg-white rounded-xl p-3.5 sm:p-4 shadow-xs border flex items-center justify-between transition-all cursor-pointer ${
+              statusFilter === "Desactualizado" ? "border-amber-500 ring-1 ring-amber-500/30" : "border-slate-200/80 hover:border-slate-300"
+            }`}
+          >
+            <div>
+              <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Desactualizadas</p>
+              <p className="text-2xl font-black text-amber-700 mt-0.5">{outdatedCount}</p>
+            </div>
+            <div className="p-2.5 bg-amber-50 text-amber-600 rounded-lg border border-cadit-yellow">
+              <Clock className="w-5 h-5" />
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setStatusFilter(statusFilter === "Fallo" ? "TODOS" : "Fallo")}
+            className={`text-left bg-white rounded-xl p-3.5 sm:p-4 shadow-xs border flex items-center justify-between transition-all cursor-pointer ${
+              statusFilter === "Fallo" ? "border-red-500 ring-1 ring-red-500/30" : "border-slate-200/80 hover:border-slate-300"
+            }`}
+          >
+            <div>
+              <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Con Fallo</p>
+              <p className="text-2xl font-black text-[#E30613] mt-0.5">{failureCount}</p>
+            </div>
+            <div className="p-2.5 bg-red-50 text-[#E30613] rounded-lg border border-red-100">
+              <AlertTriangle className="w-5 h-5" />
+            </div>
+          </button>
+        </div>
+
+        {/* Barra compacta de Indicadores de Impacto (Sección 6.3 del proyecto) */}
+        {impactMetrics && (
+          <div className="hidden md:grid md:grid-cols-4 gap-3 bg-white/90 rounded-xl px-4 py-2.5 border border-slate-200/80 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-slate-500">Automatizadas (meta 8–15):</span>
+              <span className="font-bold text-cadit-navy">
+                {impactMetrics.fuentesAutomatizadas} / {impactMetrics.totalFuentes}
+              </span>
+            </div>
+            <div className="flex items-center justify-between border-l border-slate-200 pl-3">
+              <span className="text-slate-500">Cobertura LEEME (meta 100%):</span>
+              <span className="font-bold text-emerald-700">{impactMetrics.coberturaDocumentalPct}%</span>
+            </div>
+            <div className="flex items-center justify-between border-l border-slate-200 pl-3">
+              <span className="text-slate-500">Oportunidad (meta ≥90%):</span>
+              <span className="font-bold text-cadit-blue">{impactMetrics.oportunidadPct}%</span>
+            </div>
+            <div className="flex items-center justify-between border-l border-slate-200 pl-3">
+              <span className="text-slate-500">Fallos ejecución (máx 10%):</span>
+              <span className={`font-bold ${impactMetrics.tasaFallosPct > 10 ? "text-red-600" : "text-emerald-700"}`}>
+                {impactMetrics.tasaFallosPct}% ({impactMetrics.ejecucionesFallidas}/{impactMetrics.totalEjecuciones})
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Barra Unificada de Pestañas de Categoría + Buscador + Filtro de Estado */}
+        <div className="bg-white rounded-xl p-4 shadow-xs border border-slate-200/80 space-y-3">
+          {/* Pestañas de las 6 Categorías (1 activa a la vez para evitar scroll largo) */}
+          <div className="flex items-center gap-2 overflow-x-auto pb-1">
             {CATEGORY_CONFIG.map((cat) => {
               const count = countByCategory(cat.key);
-              const isSelected = categoryFilter.toLowerCase() === cat.key.toLowerCase();
+              const isSelected = !isGlobalSearchOrStatus && categoryFilter.toLowerCase() === cat.key.toLowerCase();
               return (
                 <button
                   key={cat.key}
-                  onClick={() => setCategoryFilter(cat.key)}
+                  type="button"
+                  onClick={() => {
+                    setCategoryFilter(cat.key);
+                    setSearchTerm("");
+                    setStatusFilter("TODOS");
+                  }}
                   className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap flex items-center gap-2 border cursor-pointer ${
                     isSelected
                       ? `${cat.badgeBg} ${cat.badgeText} ${cat.badgeBorder} shadow-xs ring-2 ring-offset-1 ring-slate-300 font-extrabold`
@@ -981,45 +1012,95 @@ export default function DashboardPage() {
                 </button>
               );
             })}
+
+            <button
+              type="button"
+              onClick={() => {
+                setCategoryFilter("TODAS");
+                setSearchTerm("");
+                setStatusFilter("TODOS");
+              }}
+              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap flex items-center gap-2 cursor-pointer ${
+                !isGlobalSearchOrStatus && categoryFilter === "TODAS"
+                  ? "bg-cadit-navy text-white shadow-xs"
+                  : "bg-cadit-fog text-cadit-navy hover:bg-slate-200/80"
+              }`}
+            >
+              <ListFilter className="w-3.5 h-3.5" />
+              <span>Ver Todas ({totalSources})</span>
+            </button>
+          </div>
+
+          {/* Buscador + Filtros de Estado */}
+          <div className="pt-2.5 border-t border-slate-100 flex flex-col md:flex-row items-center justify-between gap-3">
+            <div className="relative w-full md:w-96">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="Buscar en las 28 fuentes (ICFES, DANE, RUES, OLE...)"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="w-full pl-10 pr-8 py-2 bg-cadit-fog border border-slate-200 rounded-lg text-xs focus:outline-hidden focus:ring-2 focus:ring-cadit-blue focus:bg-white transition-all text-cadit-navy"
+              />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm("")}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-cadit-navy"
+                  aria-label="Limpiar búsqueda"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5 w-full md:w-auto overflow-x-auto pb-0.5 md:pb-0">
+              <span className="text-xs text-slate-500 font-medium mr-1 flex items-center gap-1 shrink-0">
+                <Filter className="w-3.5 h-3.5 text-cadit-blue" /> Estado:
+              </span>
+              {(["TODOS", "Al día", "Desactualizado", "Fallo"] as const).map((filter) => (
+                <button
+                  key={filter}
+                  type="button"
+                  onClick={() => setStatusFilter(filter)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
+                    statusFilter === filter
+                      ? "bg-cadit-blue text-white shadow-xs"
+                      : "bg-cadit-fog text-cadit-navy hover:bg-slate-200/80"
+                  }`}
+                >
+                  {filter === "TODOS" ? "Todos" : filter}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
-        {/* Barra de Filtros y Búsqueda de Estado */}
-        <div className="bg-white rounded-xl p-4 shadow-xs border border-slate-200/80 flex flex-col md:flex-row items-center justify-between gap-4">
-          {/* Input de Búsqueda */}
-          <div className="relative w-full md:w-80">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              placeholder="Buscar por fuente, categoría o descripción..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 bg-cadit-fog border border-slate-200 rounded-lg text-xs focus:outline-hidden focus:ring-2 focus:ring-cadit-blue focus:bg-white transition-all text-cadit-navy"
-            />
-          </div>
+        {/* Encabezado contextual de la categoría activa */}
+        {!loadingSources && !isGlobalSearchOrStatus && categoryFilter !== "TODAS" && (() => {
+          const activeCat = CATEGORY_CONFIG.find((c) => c.key === categoryFilter);
+          if (!activeCat) return null;
+          return (
+            <div className={`px-4 py-3 rounded-xl border ${activeCat.borderColor} ${activeCat.accentBg} flex flex-wrap items-center justify-between gap-2`}>
+              <div className="flex items-center gap-2.5">
+                <span className={`w-3 h-3 rounded-full ${activeCat.dotColor} shrink-0`} />
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-sm sm:text-base font-extrabold text-cadit-navy">
+                      {activeCat.name} · {activeCat.semanticTitle}
+                    </h2>
+                    <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${activeCat.badgeBg} ${activeCat.badgeText} ${activeCat.badgeBorder}`}>
+                      {filteredSources.length} {filteredSources.length === 1 ? "fuente" : "fuentes"}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-600">{activeCat.description}</p>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
-          {/* Filtros de Estado */}
-          <div className="flex items-center gap-1.5 w-full md:w-auto overflow-x-auto pb-1 md:pb-0">
-            <span className="text-xs text-slate-500 font-medium mr-1 flex items-center gap-1">
-              <Filter className="w-3.5 h-3.5 text-cadit-blue" /> Estado:
-            </span>
-            {(["TODOS", "Al día", "Desactualizado", "Fallo"] as const).map((filter) => (
-              <button
-                key={filter}
-                onClick={() => setStatusFilter(filter)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
-                  statusFilter === filter
-                    ? "bg-cadit-blue text-white shadow-xs"
-                    : "bg-cadit-fog text-cadit-navy hover:bg-slate-200/80"
-                }`}
-              >
-                {filter === "TODOS" ? "Todos los estados" : filter}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Loader o Contenedor Principal de Fuentes */}
+        {/* Cuadrícula de Tarjetas Originales CADIT (máx. 8 tarjetas por pestaña -> sin scroll inmenso) */}
         {loadingSources ? (
           <div className="bg-white rounded-2xl p-16 text-center border border-slate-200 shadow-xs flex flex-col items-center justify-center gap-3">
             <Loader2 className="w-8 h-8 animate-spin text-cadit-blue" />
@@ -1040,69 +1121,21 @@ export default function DashboardPage() {
               Prueba modificando el término de búsqueda o cambiando los filtros de categoría o estado.
             </p>
           </div>
-        ) : viewMode === "secciones" && categoryFilter === "TODAS" && searchTerm === "" ? (
-          // =========================================================================
-          // VISTA EN SECCIONES POR CATEGORÍA (Cuando se muestran todas las categorías)
-          // =========================================================================
-          <div className="space-y-10">
-            {CATEGORY_CONFIG.map((cat) => {
-              const catSources = filteredSources.filter(
-                (s) => s.category.toLowerCase() === cat.key.toLowerCase()
-              );
-              if (catSources.length === 0) return null;
-
-              return (
-                <section key={cat.key} className="space-y-4">
-                  {/* Encabezado de la Categoría */}
-                  <div className={`p-4 rounded-xl border ${cat.borderColor} ${cat.accentBg} flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-2xs`}>
-                    <div className="flex items-center gap-3">
-                      <span className={`w-3.5 h-3.5 rounded-full ${cat.dotColor} shrink-0 shadow-xs`}></span>
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <h2 className="text-lg font-extrabold text-cadit-navy tracking-tight">
-                            Categoría: {cat.name}
-                          </h2>
-                          <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${cat.badgeBg} ${cat.badgeText} ${cat.badgeBorder}`}>
-                            {catSources.length} {catSources.length === 1 ? "fuente" : "fuentes"}
-                          </span>
-                        </div>
-                        <p className="text-xs text-slate-600 mt-0.5">
-                          {cat.description}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Cuadrícula de Fuentes de esta Categoría */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                    {catSources.map((source) => (
-                      <SourceCard
-                        key={source.id}
-                        source={source}
-                        isUpdating={!!updatingSources[source.id]}
-                        onUpdate={handleUpdateSource}
-                        onViewDoc={handleOpenDocModal}
-                      />
-                    ))}
-                  </div>
-                </section>
-              );
-            })}
-          </div>
         ) : (
-          // =========================================================================
-          // VISTA EN REJILLA CONTINUA (O cuando hay filtro de categoría / búsqueda activa)
-          // =========================================================================
-          <div className="space-y-4">
-            {categoryFilter !== "TODAS" && (
-              <div className="flex items-center justify-between text-xs text-slate-500 px-1">
-                <span>
-                  Mostrando fuentes en la categoría: <strong className="text-cadit-navy">{categoryFilter}</strong>
-                </span>
-                <span>{filteredSources.length} resultados</span>
-              </div>
-            )}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <>
+            {/* Móvil (< md): Lista Acordeón compacta sin scroll largo */}
+            <div className="md:hidden">
+              <MobileSourceAccordion
+                sources={filteredSources}
+                updatingSources={updatingSources}
+                onUpdate={handleUpdateSource}
+                onViewDoc={handleOpenDocModal}
+                onViewSubSources={setSubSourcesModalSource}
+              />
+            </div>
+
+            {/* Escritorio (>= md): Cuadrícula de Tarjetas Originales CADIT */}
+            <div className="hidden md:grid md:grid-cols-2 lg:grid-cols-3 gap-5">
               {filteredSources.map((source) => (
                 <SourceCard
                   key={source.id}
@@ -1110,68 +1143,52 @@ export default function DashboardPage() {
                   isUpdating={!!updatingSources[source.id]}
                   onUpdate={handleUpdateSource}
                   onViewDoc={handleOpenDocModal}
+                  onViewSubSources={setSubSourcesModalSource}
                 />
               ))}
             </div>
-          </div>
+          </>
         )}
 
-        {/* Sección Informativa del Flujo de Automatización CADIT */}
-        <div className="bg-gradient-to-r from-cadit-blue to-cadit-navy rounded-2xl p-6 text-white shadow-md border-t-4 border-cadit-yellow">
-          <div className="flex items-center gap-2 text-cadit-yellow text-xs font-bold uppercase tracking-wider mb-2">
+        {/* Sección Informativa del Flujo de Automatización CADIT (oculta en móvil para evitar scroll extra) */}
+        <div className="hidden md:block bg-gradient-to-r from-cadit-blue to-cadit-navy rounded-2xl p-5 text-white shadow-md border-t-4 border-cadit-yellow">
+          <div className="flex items-center gap-2 text-cadit-yellow text-xs font-bold uppercase tracking-wider mb-1.5">
             <Sparkles className="w-4 h-4" />
             Flujo Estandarizado CADIT UNIMINUTO (5 Pasos)
           </div>
-          <h2 className="text-lg font-bold text-white mb-2">
-            Ciclo de Vida y Estandarización de Fuentes
-          </h2>
-          <p className="text-xs text-white/80 max-w-3xl mb-4">
-            Cada fuente en el almacenamiento OEDE está homologada bajo una estructura de 5 componentes que garantiza gobernanza de datos y trazabilidad:
-          </p>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3 text-xs mt-3">
             <div className="bg-white/10 p-3 rounded-xl border border-white/10">
               <span className="font-mono text-cadit-yellow font-bold block mb-1">1. Archivos/</span>
-              <p className="text-white/80 text-[11px]">
-                Descargas brutas e inmutables (CSV, XLSX, APIs).
-              </p>
+              <p className="text-white/80 text-[11px]">Descargas brutas e inmutables (CSV, XLSX, APIs).</p>
             </div>
             <div className="bg-white/10 p-3 rounded-xl border border-white/10">
               <span className="font-mono text-cadit-yellow font-bold block mb-1">2. ETL/</span>
-              <p className="text-white/80 text-[11px]">
-                Scripts de limpieza, reglas de negocio y logs de auditoría.
-              </p>
+              <p className="text-white/80 text-[11px]">Scripts de limpieza, reglas de negocio y logs.</p>
             </div>
             <div className="bg-white/10 p-3 rounded-xl border border-white/10">
               <span className="font-mono text-cadit-yellow font-bold block mb-1">3. Diccionarios/</span>
-              <p className="text-white/80 text-[11px]">
-                Catálogo técnico de variables homologadas en Markdown.
-              </p>
+              <p className="text-white/80 text-[11px]">Catálogo técnico de variables homologadas.</p>
             </div>
             <div className="bg-white/10 p-3 rounded-xl border border-white/10">
               <span className="font-mono text-cadit-yellow font-bold block mb-1">4. Guia/</span>
-              <p className="text-white/80 text-[11px]">
-                Archivo LEEME.txt, metadatos y descripción general.
-              </p>
+              <p className="text-white/80 text-[11px]">Archivo LEEME.txt y descripción general.</p>
             </div>
             <div className="bg-white/10 p-3 rounded-xl border border-white/10">
               <span className="font-mono text-cadit-yellow font-bold block mb-1">5. Procesados/</span>
-              <p className="text-white/80 text-[11px]">
-                Datasets normalizados para Power BI y tableros institucionales.
-              </p>
+              <p className="text-white/80 text-[11px]">Datasets normalizados para Power BI.</p>
             </div>
           </div>
         </div>
       </main>
 
       {/* Footer Institucional CADIT UNIMINUTO */}
-      <footer className="bg-white border-t border-slate-200 mt-auto py-6">
+      <footer className="bg-white border-t border-slate-200 mt-auto py-5">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-slate-500">
           <div className="flex items-center gap-2">
-            <img 
-              src="/brand/CADIT-icono-cabeza.svg" 
-              alt="Búho CADIT" 
-              className="w-5 h-5 object-contain" 
+            <img
+              src="/brand/CADIT-icono-cabeza.svg"
+              alt="Búho CADIT"
+              className="w-5 h-5 object-contain"
             />
             <p>
               © {new Date().getFullYear()} Corporación Universitaria Minuto de Dios - <strong>UNIMINUTO</strong>. Unidad CADIT.
@@ -1184,6 +1201,21 @@ export default function DashboardPage() {
           </div>
         </div>
       </footer>
+
+      {/* Modal de confirmación antes de descargar nueva data */}
+      <SyncConfirmModal
+        data={syncConfirmData}
+        isDownloading={confirmDownloading}
+        onCancel={() => setSyncConfirmData(null)}
+        onConfirm={handleConfirmSyncDownload}
+      />
+
+      {/* Modal de sub-fuentes (ej. DANE / ICFES) */}
+      <SubSourcesModal
+        source={subSourcesModalSource}
+        onClose={() => setSubSourcesModalSource(null)}
+        onViewDoc={handleOpenDocModal}
+      />
 
       {/* Modal para visualizar LEEME.txt o Diccionario.md en tiempo real */}
       <DocumentModal

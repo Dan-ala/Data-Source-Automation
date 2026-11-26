@@ -16,49 +16,225 @@ const execFileAsync = util.promisify(execFile);
  * 3. Para las demás fuentes, invoca `orquestador.py` mediante child_process.
  * 4. Retorna el resultado con timestamp actualizado y estado al Dashboard.
  */
+const DATOS_ABIERTOS_MAP: Record<string, string> = {
+  sineb: "SINEB",
+  patentes_sic: "PATENTES_SIC",
+  icetex: "ICETEX",
+  educacion_latam: "LATAM",
+  sena: "SENA",
+  mintic: "MINTIC",
+  rnt: "TURISMO",
+  planes_desarrollo: "PLANESDESARROLLO",
+  rues: "RUES",
+};
+
+const SOURCE_FOLDER_MAP: Record<string, string> = {
+  ole: "OLE",
+  sineb: "SINEB",
+  patentes_sic: "PATENTES_SIC",
+  icetex: "ICETEX",
+  educacion_latam: "EducacionSuperiorLatam",
+  sena: "SENA",
+  mintic: "MINTIC",
+  rnt: "Registro Nacional Turismo",
+  planes_desarrollo: "PlanesDesarrollo",
+  rues: "RUES",
+};
+
+function readPendingFromEstadoJson(basePath: string, folderName: string) {
+  const estadoPath = path.join(basePath, folderName, "ETL", "estado.json");
+  if (!fs.existsSync(estadoPath)) {
+    return { hasPendingUpdates: true, estadoDetalle: "sin_descarga", pendingItems: [], originLabel: "" };
+  }
+  try {
+    const raw = JSON.parse(fs.readFileSync(estadoPath, "utf-8"));
+    const productosObj = raw?.productos && typeof raw.productos === "object" ? raw.productos : {};
+    const pendingItems: any[] = [];
+    let hasPendingUpdates = false;
+
+    for (const [clave, p] of Object.entries(productosObj)) {
+      const prod = p as any;
+      const st = String(prod?.estado || "sin_descarga").toLowerCase();
+      if (st === "datos_nuevos" || st === "sin_descarga" || st === "vencida") {
+        hasPendingUpdates = true;
+        pendingItems.push({
+          clave,
+          nombre: prod?.nombre || clave,
+          estado: st,
+          corte_descargado: prod?.corte_descargado ?? null,
+          corte_disponible: prod?.corte_disponible ?? null,
+          nota: prod?.nota ?? null,
+        });
+      }
+    }
+
+    return {
+      hasPendingUpdates,
+      estadoDetalle: String(raw?.estado || "sin_descarga"),
+      pendingItems,
+      originLabel: raw?.extractor === "datos_abiertos_downloader" ? "datos.gov.co (Socrata)" : "OLE · Mineducación (O3 Web)",
+    };
+  } catch {
+    return { hasPendingUpdates: true, estadoDetalle: "sin_descarga", pendingItems: [], originLabel: "" };
+  }
+}
+
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { sourceName } = body;
+    const { sourceId, sourceName, action } = body;
 
-    if (!sourceName || typeof sourceName !== "string") {
+    if (!sourceName && !sourceId) {
       return NextResponse.json(
-        { 
-          status: "error", 
-          message: "El parámetro 'sourceName' es requerido y debe ser una cadena de texto." 
+        {
+          status: "error",
+          message: "El identificador o nombre de la fuente es requerido.",
         },
         { status: 400 }
       );
     }
 
-    // Regla 6: Para las fuentes que tengan estado.json (como OLE),
-    // responde 400 con un mensaje claro sin ejecutar orquestador.py.
-    const isOle = sourceName.toLowerCase().includes("ole");
-    let hasEstadoJson = isOle;
+    const label = String(sourceName || sourceId);
+    const normalizedId = String(sourceId || "").toLowerCase();
+    const isOle = normalizedId === "ole" || label.toLowerCase().includes("ole");
+    const isCheckAllDatosAbiertos = normalizedId === "datos_abiertos_all" || sourceName === "DATOS_ABIERTOS_ALL";
+    const catalogKey = DATOS_ABIERTOS_MAP[normalizedId];
+    const basePath = getFuentesBasePath();
 
-    if (!hasEstadoJson) {
+    // Flujo OLE en background usando su CLI existente (extractores/ole/main.py)
+    if (isOle) {
+      const oleDir = path.join(process.cwd(), "extractores", "ole");
+      const oleOutDir = path.join(basePath, "OLE", "Archivos");
+      const venvPython = path.join(oleDir, ".venv", "Scripts", "python.exe");
+      const pythonBin = fs.existsSync(venvPython) ? venvPython : "python";
+
+      const isCheck = action === "check";
+      const cliArgs = isCheck
+        ? ["main.py", "--verificar", "--output-dir", oleOutDir]
+        : ["main.py", "--cli", "--departamento", "Colombia", "--output-dir", oleOutDir];
+
+      let stdout = "";
+      let stderr = "";
+      let hadError = false;
+
       try {
-        const basePath = getFuentesBasePath();
-        const candidatePaths = [
-          path.join(basePath, sourceName, "ETL", "estado.json"),
-          path.join(basePath, sourceName.toUpperCase(), "ETL", "estado.json"),
-        ];
-        for (const cand of candidatePaths) {
-          if (fs.existsSync(cand)) {
-            hasEstadoJson = true;
-            break;
-          }
-        }
-      } catch {
-        hasEstadoJson = false;
+        const res = await execFileAsync(pythonBin, cliArgs, {
+          cwd: oleDir,
+          timeout: 180000,
+        });
+        stdout = res.stdout;
+        stderr = res.stderr;
+      } catch (err: any) {
+        stdout = err.stdout || "";
+        stderr = err.stderr || err.message || "";
+        hadError = true;
       }
+
+      const preview = isCheck ? readPendingFromEstadoJson(basePath, "OLE") : null;
+
+      return NextResponse.json({
+        status: hadError ? "warning" : "success",
+        message: isCheck
+          ? "Verificación de OLE completada."
+          : "Sincronización de OLE completada.",
+        output: stdout || stderr,
+        hadError,
+        requiresConfirmation: isCheck && preview ? preview.hasPendingUpdates : false,
+        checkSummary: preview,
+        fecha: new Date().toLocaleString("es-CO", {
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+        }),
+      });
     }
 
-    if (hasEstadoJson || isOle) {
+    // Flujo real de Datos Abiertos (individual o verificación global de las 9 fuentes)
+    if (isCheckAllDatosAbiertos || catalogKey) {
+      const backendDir = path.join(process.cwd(), "datos_abiertos_downloader", "backend");
+      const venvPython = path.join(backendDir, ".venv", "Scripts", "python.exe");
+      const pythonBin = fs.existsSync(venvPython) ? venvPython : "python";
+      const isCheck = action === "check" || (isCheckAllDatosAbiertos && action !== "sync");
+
+      const cliArgs = ["-m", "app.cli", "--cadit-sync", "--fuentes-base", basePath];
+      if (isCheckAllDatosAbiertos) {
+        cliArgs.push("--all");
+        if (isCheck) cliArgs.push("--check-only");
+      } else {
+        cliArgs.push("--source", catalogKey);
+        if (isCheck) cliArgs.push("--check-only");
+      }
+
+      let stdout = "";
+      let stderr = "";
+      let hadError = false;
+
+      try {
+        const res = await execFileAsync(pythonBin, cliArgs, {
+          cwd: backendDir,
+          timeout: 180000,
+        });
+        stdout = res.stdout;
+        stderr = res.stderr;
+      } catch (err: any) {
+        stdout = err.stdout || "";
+        stderr = err.stderr || err.message || "";
+        hadError = true;
+      }
+
+      const folderName = SOURCE_FOLDER_MAP[normalizedId];
+      const preview = !isCheckAllDatosAbiertos && isCheck && folderName
+        ? readPendingFromEstadoJson(basePath, folderName)
+        : null;
+
+      return NextResponse.json({
+        status: hadError ? "warning" : "success",
+        message: isCheckAllDatosAbiertos
+          ? "Evaluación de las 9 fuentes de Datos Abiertos completada."
+          : isCheck
+            ? `Verificación de ${label} completada.`
+            : `Sincronización de ${label} completada.`,
+        output: stdout || stderr,
+        hadError,
+        requiresConfirmation: isCheck && preview ? preview.hasPendingUpdates : false,
+        checkSummary: preview,
+        fecha: new Date().toLocaleString("es-CO", {
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+        }),
+      });
+    }
+
+    // Bloqueo para otras fuentes con estado.json que no sean Datos Abiertos
+    let hasEstadoJson = false;
+    try {
+      const basePath = getFuentesBasePath();
+      const candidatePaths = [
+        path.join(basePath, label, "ETL", "estado.json"),
+        path.join(basePath, label.toUpperCase(), "ETL", "estado.json"),
+      ];
+      for (const cand of candidatePaths) {
+        if (fs.existsSync(cand)) {
+          hasEstadoJson = true;
+          break;
+        }
+      }
+    } catch {
+      hasEstadoJson = false;
+    }
+
+    if (hasEstadoJson) {
       return NextResponse.json(
         {
           status: "error",
-          message: "Esta fuente cuenta con un extractor oficial dedicado y su flujo se ejecuta desde extractores/ole (mediante consola o GUI), no desde este botón.",
+          message: "Esta fuente cuenta con un extractor dedicado y su estado se gestiona automáticamente en ETL/estado.json.",
         },
         { status: 400 }
       );
