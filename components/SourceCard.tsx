@@ -1,11 +1,12 @@
 "use client";
 
 import React from "react";
-import { DataSource, SourceStatus, ProductoEstado } from "@/types/source";
+import { DataSource, DocType, SourceStatus, ProductoEstado } from "@/types/source";
 import { 
   RefreshCw, 
   FileText, 
   BookOpen, 
+  Info,
   CheckCircle2, 
   AlertTriangle, 
   XCircle, 
@@ -21,7 +22,7 @@ interface SourceCardProps {
   source: DataSource;
   isUpdating: boolean;
   onUpdate: (source: DataSource) => void;
-  onViewDoc?: (type: "LEEME" | "DICCIONARIO", source: DataSource) => void;
+  onViewDoc?: (type: DocType, source: DataSource) => void;
   onViewSubSources?: (source: DataSource) => void;
 }
 
@@ -347,26 +348,38 @@ export const SourceCard: React.FC<SourceCardProps> = ({
           <span>{isUpdating ? "Verificando fuente..." : "Sincronizar Fuente"}</span>
         </button>
 
-        {/* Enlaces Secundarios: Ver LEEME y Ver Diccionario */}
-        <div className="grid grid-cols-2 gap-2 pt-1">
-          <button
-            type="button"
-            onClick={() => onViewDoc ? onViewDoc("LEEME", source) : null}
-            className="flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-cadit-navy bg-cadit-fog hover:bg-slate-200/80 border border-slate-200 rounded-md transition-colors"
-            title="Consultar archivo LEEME.txt y Guía institucional en modo lectura"
-          >
-            <FileText className="w-3.5 h-3.5 text-cadit-blue" />
-            <span>Ver LEEME</span>
-          </button>
+        {/* Enlaces Secundarios: Ver LEEME, Ver Diccionario y Ver Descripción General */}
+        <div className="space-y-2 pt-1">
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => onViewDoc ? onViewDoc("LEEME", source) : null}
+              className="flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-cadit-navy bg-cadit-fog hover:bg-slate-200/80 border border-slate-200 rounded-md transition-colors"
+              title="Consultar archivo LEEME.txt y Guía institucional en modo lectura"
+            >
+              <FileText className="w-3.5 h-3.5 text-cadit-blue" />
+              <span>Ver LEEME</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onViewDoc ? onViewDoc("DICCIONARIO", source) : null}
+              className="flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-cadit-navy bg-cadit-fog hover:bg-slate-200/80 border border-slate-200 rounded-md transition-colors"
+              title="Consultar Diccionario de Datos (.md) en modo lectura"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-cadit-blue" />
+              <span>Ver Diccionario</span>
+            </button>
+          </div>
 
           <button
             type="button"
-            onClick={() => onViewDoc ? onViewDoc("DICCIONARIO", source) : null}
-            className="flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-cadit-navy bg-cadit-fog hover:bg-slate-200/80 border border-slate-200 rounded-md transition-colors"
-            title="Consultar Diccionario de Datos (.md) en modo lectura"
+            onClick={() => onViewDoc ? onViewDoc("DESCRIPCION", source) : null}
+            className="w-full flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-cadit-navy bg-cadit-fog hover:bg-slate-200/80 border border-slate-200 rounded-md transition-colors"
+            title="Consultar DESCRIPCION_GENERAL.md en modo lectura"
           >
-            <BookOpen className="w-3.5 h-3.5 text-cadit-blue" />
-            <span>Ver Diccionario</span>
+            <Info className="w-3.5 h-3.5 text-cadit-blue" />
+            <span>Ver Descripción General</span>
           </button>
         </div>
       </div>

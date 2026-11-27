@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { DataSource, ImpactMetrics } from "@/types/source";
+import { DataSource, DocType, ImpactMetrics } from "@/types/source";
 import { SourceCard } from "@/components/SourceCard";
 import { MobileSourceAccordion } from "@/components/MobileSourceAccordion";
 import { DocumentModal } from "@/components/DocumentModal";
@@ -560,10 +560,10 @@ export default function DashboardPage() {
   // Estado para la notificación flotante
   const [toast, setToast] = useState<{ message: string; type: "success" | "error" } | null>(null);
 
-  // Estado para el modal de visualización de LEEME / Diccionario
+  // Estado para el modal de visualización de LEEME / Descripción General / Diccionario
   const [modalConfig, setModalConfig] = useState<{
     isOpen: boolean;
-    type: "LEEME" | "DICCIONARIO" | null;
+    type: DocType | null;
     source: DataSource | null;
   }>({
     isOpen: false,
@@ -733,8 +733,8 @@ export default function DashboardPage() {
     }
   };
 
-  // Abrir modal de LEEME o Diccionario
-  const handleOpenDocModal = (type: "LEEME" | "DICCIONARIO", source: DataSource) => {
+  // Abrir modal de LEEME, Descripción General o Diccionario
+  const handleOpenDocModal = (type: DocType, source: DataSource) => {
     setModalConfig({
       isOpen: true,
       type,

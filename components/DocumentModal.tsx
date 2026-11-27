@@ -3,11 +3,12 @@
 import React, { useEffect, useState, useMemo } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { DataSource } from "@/types/source";
+import { DataSource, DocType } from "@/types/source";
 import { 
   X, 
   FileText, 
   BookOpen, 
+  Info,
   Loader2, 
   AlertCircle, 
   Copy, 
@@ -22,7 +23,7 @@ import {
 interface DocumentModalProps {
   isOpen: boolean;
   onClose: () => void;
-  type: "LEEME" | "DICCIONARIO" | null;
+  type: DocType | null;
   source: DataSource | null;
 }
 
@@ -86,9 +87,18 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
   if (!isOpen || !source || !type) return null;
 
   const isLeeme = type === "LEEME";
-  const title = isLeeme 
-    ? `Guía Operativa / LEEME: ${source.name}` 
+  const isDescripcion = type === "DESCRIPCION";
+  const title = isLeeme
+    ? `Guía Operativa / LEEME: ${source.name}`
+    : isDescripcion
+    ? `Descripción General: ${source.name}`
     : `Diccionario y Catálogo de Datos: ${source.name}`;
+
+  const defaultPath = isLeeme
+    ? "Guia/LEEME.txt"
+    : isDescripcion
+    ? "Guia/DESCRIPCION_GENERAL.md"
+    : "Diccionarios/...";
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-cadit-navy/75 backdrop-blur-xs animate-in fade-in duration-200">
@@ -101,6 +111,8 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
             <div className="p-2 bg-white/10 rounded-xl text-cadit-yellow border border-white/10 shrink-0">
               {isLeeme ? (
                 <FileText className="w-5 h-5 text-cadit-yellow" />
+              ) : isDescripcion ? (
+                <Info className="w-5 h-5 text-cadit-yellow" />
               ) : (
                 <BookOpen className="w-5 h-5 text-cadit-yellow" />
               )}
@@ -114,7 +126,7 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
               </div>
               <p className="text-xs text-white/80 mt-0.5 truncate max-w-xl">
                 Ruta activa: <code className="bg-cadit-navy/40 px-1.5 py-0.5 rounded text-cadit-yellow text-[11px] font-mono">
-                  FUENTES_T/{source.subPath || source.name}/{filename || (isLeeme ? "Guia/LEEME.txt" : "Diccionarios/...")}
+                  FUENTES_T/{source.subPath || source.name}/{filename || defaultPath}
                 </code>
               </p>
             </div>

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect } from "react";
-import { DataSource, SubSourceItem } from "@/types/source";
+import { DataSource, DocType, SubSourceItem } from "@/types/source";
 import {
   X,
   Layers,
@@ -12,12 +12,13 @@ import {
   FolderOpen,
   FileText,
   BookOpen,
+  Info,
 } from "lucide-react";
 
 interface SubSourcesModalProps {
   source: DataSource | null;
   onClose: () => void;
-  onViewDoc: (type: "LEEME" | "DICCIONARIO", source: DataSource) => void;
+  onViewDoc: (type: DocType, source: DataSource) => void;
 }
 
 export const SubSourcesModal: React.FC<SubSourcesModalProps> = ({
@@ -38,7 +39,7 @@ export const SubSourcesModal: React.FC<SubSourcesModalProps> = ({
     return null;
   }
 
-  const openSubDoc = (type: "LEEME" | "DICCIONARIO", sub: SubSourceItem) => {
+  const openSubDoc = (type: DocType, sub: SubSourceItem) => {
     onViewDoc(type, {
       ...source,
       id: sub.id,
@@ -135,22 +136,32 @@ export const SubSourcesModal: React.FC<SubSourcesModalProps> = ({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100">
+                <div className="space-y-2 pt-2 border-t border-slate-100">
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openSubDoc("LEEME", sub)}
+                      className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-cadit-navy bg-cadit-fog hover:bg-slate-200/80 border border-slate-200 rounded-md transition-colors"
+                    >
+                      <FileText className="w-3.5 h-3.5 text-cadit-blue" />
+                      <span>Ver LEEME</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openSubDoc("DICCIONARIO", sub)}
+                      className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-cadit-navy bg-cadit-fog hover:bg-slate-200/80 border border-slate-200 rounded-md transition-colors"
+                    >
+                      <BookOpen className="w-3.5 h-3.5 text-cadit-blue" />
+                      <span>Ver Diccionario</span>
+                    </button>
+                  </div>
                   <button
                     type="button"
-                    onClick={() => openSubDoc("LEEME", sub)}
-                    className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-cadit-navy bg-cadit-fog hover:bg-slate-200/80 border border-slate-200 rounded-md transition-colors"
+                    onClick={() => openSubDoc("DESCRIPCION", sub)}
+                    className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-cadit-navy bg-cadit-fog hover:bg-slate-200/80 border border-slate-200 rounded-md transition-colors"
                   >
-                    <FileText className="w-3.5 h-3.5 text-cadit-blue" />
-                    <span>Ver LEEME</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openSubDoc("DICCIONARIO", sub)}
-                    className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-cadit-navy bg-cadit-fog hover:bg-slate-200/80 border border-slate-200 rounded-md transition-colors"
-                  >
-                    <BookOpen className="w-3.5 h-3.5 text-cadit-blue" />
-                    <span>Ver Diccionario</span>
+                    <Info className="w-3.5 h-3.5 text-cadit-blue" />
+                    <span>Ver Descripción General</span>
                   </button>
                 </div>
               </div>

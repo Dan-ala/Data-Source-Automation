@@ -86,15 +86,16 @@ export async function GET(request: NextRequest) {
       let content = "";
 
       try {
-        const files = await fs.readdir(guiaDir);
-        // Priorizar DESCRIPCION_GENERAL.md o LEEME.md (formato enriquecido), luego LEEME.txt, etc.
-        const descMd = files.find(f => f.toLowerCase().includes("descripcion") && f.toLowerCase().endsWith(".md"));
+        const entries = await fs.readdir(guiaDir, { withFileTypes: true });
+        const files = entries.filter(e => e.isFile()).map(e => e.name);
+        // Priorizar LEEME.md o LEEME.txt al consultar "Ver LEEME"; usar DESCRIPCION_GENERAL.md solo como respaldo
         const leemeMd = files.find(f => f.toLowerCase().startsWith("leeme") && f.toLowerCase().endsWith(".md"));
         const leemeFile = files.find(f => f.toLowerCase().startsWith("leeme"));
+        const descMd = files.find(f => f.toLowerCase().includes("descripcion") && f.toLowerCase().endsWith(".md"));
         const descFile = files.find(f => f.toLowerCase().includes("descripcion"));
         const metaFile = files.find(f => f.toLowerCase() === "metadatos.json");
 
-        const target = descMd || leemeMd || leemeFile || descFile || metaFile || files.find(f => f.endsWith(".md") || f.endsWith(".txt")) || files[0];
+        const target = leemeMd || leemeFile || descMd || descFile || metaFile || files.find(f => f.endsWith(".md") || f.endsWith(".txt"));
         if (target) {
           foundFile = target;
           content = await fs.readFile(path.join(guiaDir, target), "utf-8");
@@ -119,6 +120,44 @@ export async function GET(request: NextRequest) {
           `- **Estado:** Ingesta y catálogo activo.\n` +
           `- **Almacenamiento:** Conectado directamente a almacenamiento de red sin duplicación de archivos.\n` +
           `- **Soporte y Variables:** Consulta la pestaña **Ver Diccionario** para revisar variables y estructuras disponibles.`;
+      }
+
+      return NextResponse.json({
+        success: true,
+        source,
+        type,
+        filename: foundFile,
+        folder: `Guia/${foundFile}`,
+        content,
+      });
+    } else if (type === "DESCRIPCION") {
+      const guiaDir = path.join(targetDir, "Guia");
+      let foundFile = "";
+      let content = "";
+
+      try {
+        const entries = await fs.readdir(guiaDir, { withFileTypes: true });
+        const files = entries.filter(e => e.isFile()).map(e => e.name);
+        const descMd = files.find(f => f.toLowerCase().includes("descripcion") && f.toLowerCase().endsWith(".md"));
+        const descFile = files.find(f => f.toLowerCase().includes("descripcion"));
+        const metaFile = files.find(f => f.toLowerCase() === "metadatos.json");
+
+        const target = descMd || descFile || metaFile;
+        if (target) {
+          foundFile = target;
+          content = await fs.readFile(path.join(guiaDir, target), "utf-8");
+        } else {
+          foundFile = "DESCRIPCION_GENERAL.md";
+          content = `# Descripción General — ${source.toUpperCase()}\n\n` +
+            `> **Directorio:** \`${relativeFolder}/Guia\`\n\n` +
+            `Esta fuente aún no cuenta con un archivo \`DESCRIPCION_GENERAL_*.md\` en \`Guia/\`.\n\n` +
+            `- Puedes consultar la guía operativa en **Ver LEEME** o las variables en **Ver Diccionario**.`;
+        }
+      } catch {
+        foundFile = "DESCRIPCION_GENERAL.md";
+        content = `# Descripción General — ${source.toUpperCase()}\n\n` +
+          `> **Directorio:** \`${relativeFolder}/Guia\`\n\n` +
+          `No se encontró el directorio \`Guia/\` o un archivo de descripción general para esta fuente.`;
       }
 
       return NextResponse.json({

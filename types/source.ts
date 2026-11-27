@@ -1,5 +1,7 @@
 export type SourceStatus = "Al día" | "Desactualizado" | "Fallo";
 
+export type DocType = "LEEME" | "DESCRIPCION" | "DICCIONARIO";
+
 export interface ProductoEstado {
   clave: string;
   nombre?: string | null;
