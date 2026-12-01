@@ -42,6 +42,76 @@ const SOURCE_FOLDER_MAP: Record<string, string> = {
   rues: "RUES",
 };
 
+function resolvePythonWithPandas(): string {
+  const candidates = [
+    path.join(process.cwd(), "extractores", "convocatorias", ".venv", "Scripts", "python.exe"),
+    path.join(process.cwd(), "extractores", "ole", ".venv", "Scripts", "python.exe"),
+    path.join(process.cwd(), "datos_abiertos_downloader", "backend", ".venv", "Scripts", "python.exe"),
+  ];
+  for (const cand of candidates) {
+    if (fs.existsSync(cand)) return cand;
+  }
+  return "python";
+}
+
+async function runPostSyncDocGenerators(basePath: string, folderName: string): Promise<string> {
+  const sourceDir = path.join(basePath, ...folderName.split("/"));
+  const archivosDir = path.join(sourceDir, "Archivos");
+  const guiaDir = path.join(sourceDir, "Guia");
+  const dictDir = path.join(sourceDir, "Diccionarios");
+  const tag = folderName.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "").toUpperCase();
+
+  const descScript = path.join(process.cwd(), "scripts", "descripcion_general.py");
+  const dictScript = path.join(process.cwd(), "scripts", "generar_diccionario.py");
+  const pythonBin = resolvePythonWithPandas();
+  const logs: string[] = [];
+
+  if (fs.existsSync(descScript)) {
+    try {
+      const res = await execFileAsync(
+        pythonBin,
+        [
+          descScript,
+          sourceDir,
+          "-o",
+          path.join(guiaDir, `DESCRIPCION_GENERAL_${tag}.md`),
+          "--skip-larger",
+          "100",
+          "--no-hashes",
+        ],
+        { cwd: process.cwd(), timeout: 120000 }
+      );
+      if (res.stdout) logs.push(res.stdout.trim());
+    } catch (err: any) {
+      logs.push(`[descripcion_general.py warning]: ${err.stderr || err.message}`);
+    }
+  }
+
+  if (fs.existsSync(dictScript) && fs.existsSync(archivosDir)) {
+    try {
+      const res = await execFileAsync(
+        pythonBin,
+        [
+          dictScript,
+          "--origen",
+          archivosDir,
+          "--destino",
+          dictDir,
+          "--salida",
+          `DICCIONARIO_DATOS_${tag}.md`,
+          "--muestras",
+        ],
+        { cwd: process.cwd(), timeout: 120000 }
+      );
+      if (res.stdout) logs.push(res.stdout.trim());
+    } catch (err: any) {
+      logs.push(`[generar_diccionario.py warning]: ${err.stderr || err.message}`);
+    }
+  }
+
+  return logs.join("\n");
+}
+
 function getArchivosStatsSync(folderDir: string): { hasFiles: boolean; latestMtime: Date | null } {
   const archivosDir = path.join(folderDir, "Archivos");
   if (!fs.existsSync(archivosDir)) return { hasFiles: false, latestMtime: null };
@@ -201,13 +271,14 @@ export async function POST(request: NextRequest) {
       }
 
       const preview = isCheck ? readPendingFromEstadoJson(basePath, "OLE") : null;
+      const docsOutput = !isCheck && !hadError ? await runPostSyncDocGenerators(basePath, "OLE") : "";
 
       return NextResponse.json({
         status: hadError ? "warning" : "success",
         message: isCheck
           ? "Verificación de OLE completada."
           : "Sincronización de OLE completada.",
-        output: stdout || stderr,
+        output: [stdout || stderr, docsOutput].filter(Boolean).join("\n"),
         hadError,
         requiresConfirmation: isCheck && preview ? preview.hasPendingUpdates : false,
         checkSummary: preview,
@@ -251,13 +322,14 @@ export async function POST(request: NextRequest) {
       }
 
       const preview = isCheck ? readPendingFromEstadoJson(basePath, "CONVOCATORIAS") : null;
+      const docsOutput = !isCheck && !hadError ? await runPostSyncDocGenerators(basePath, "CONVOCATORIAS") : "";
 
       return NextResponse.json({
         status: hadError ? "warning" : "success",
         message: isCheck
           ? "Verificación de CONVOCATORIAS completada."
           : "Sincronización de CONVOCATORIAS completada.",
-        output: stdout || stderr,
+        output: [stdout || stderr, docsOutput].filter(Boolean).join("\n"),
         hadError,
         requiresConfirmation: isCheck && preview ? preview.hasPendingUpdates : false,
         checkSummary: preview,
@@ -309,6 +381,10 @@ export async function POST(request: NextRequest) {
       const preview = !isCheckAllDatosAbiertos && isCheck && folderName
         ? readPendingFromEstadoJson(basePath, folderName)
         : null;
+      const docsOutput =
+        !isCheckAllDatosAbiertos && !isCheck && !hadError && folderName
+          ? await runPostSyncDocGenerators(basePath, folderName)
+          : "";
 
       return NextResponse.json({
         status: hadError ? "warning" : "success",
@@ -317,7 +393,7 @@ export async function POST(request: NextRequest) {
           : isCheck
             ? `Verificación de ${label} completada.`
             : `Sincronización de ${label} completada.`,
-        output: stdout || stderr,
+        output: [stdout || stderr, docsOutput].filter(Boolean).join("\n"),
         hadError,
         requiresConfirmation: isCheck && preview ? preview.hasPendingUpdates : false,
         checkSummary: preview,

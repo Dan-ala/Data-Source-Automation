@@ -576,6 +576,7 @@ export default function DashboardPage() {
   const [checkingDatosAbiertos, setCheckingDatosAbiertos] = useState(false);
   const [syncConfirmData, setSyncConfirmData] = useState<SyncConfirmData | null>(null);
   const [confirmDownloading, setConfirmDownloading] = useState(false);
+  const [confirmCompleted, setConfirmCompleted] = useState(false);
 
   // Carga inicial dinámica desde el repositorio institucional externo en modo solo lectura
   const fetchSources = async () => {
@@ -658,6 +659,7 @@ export default function DashboardPage() {
 
   // Ejecuta la descarga real después de que el usuario confirma en el modal
   const handleConfirmSyncDownload = async (source: DataSource) => {
+    setConfirmCompleted(false);
     setConfirmDownloading(true);
     try {
       const response = await fetch("/api/update", {
@@ -671,9 +673,12 @@ export default function DashboardPage() {
       });
       const data = await response.json();
       await fetchSources();
-      setSyncConfirmData(null);
 
       if (response.ok && (data.status === "success" || data.status === "warning")) {
+        setConfirmCompleted(true);
+        await new Promise((resolve) => setTimeout(resolve, 750));
+        setSyncConfirmData(null);
+        setConfirmCompleted(false);
         setToast({
           message:
             data.status === "warning"
@@ -682,10 +687,12 @@ export default function DashboardPage() {
           type: data.status === "warning" ? "error" : "success",
         });
       } else {
+        setSyncConfirmData(null);
         throw new Error(data.message || "Error en la descarga");
       }
     } catch (error: any) {
       setSyncConfirmData(null);
+      setConfirmCompleted(false);
       setToast({
         message: `Error al descargar ${source.name}: ${error.message || "Error de conexión"}`,
         type: "error",
@@ -1206,7 +1213,11 @@ export default function DashboardPage() {
       <SyncConfirmModal
         data={syncConfirmData}
         isDownloading={confirmDownloading}
-        onCancel={() => setSyncConfirmData(null)}
+        isCompleted={confirmCompleted}
+        onCancel={() => {
+          setSyncConfirmData(null);
+          setConfirmCompleted(false);
+        }}
         onConfirm={handleConfirmSyncDownload}
       />
 

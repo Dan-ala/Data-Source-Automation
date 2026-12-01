@@ -29,6 +29,7 @@ export interface SyncConfirmData {
 interface SyncConfirmModalProps {
   data: SyncConfirmData | null;
   isDownloading: boolean;
+  isCompleted?: boolean;
   onCancel: () => void;
   onConfirm: (source: DataSource) => void;
 }
@@ -51,21 +52,22 @@ const ESTADO_LABELS: Record<string, { label: string; badge: string }> = {
 export const SyncConfirmModal: React.FC<SyncConfirmModalProps> = ({
   data,
   isDownloading,
+  isCompleted = false,
   onCancel,
   onConfirm,
 }) => {
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
   useEffect(() => {
-    if (!isDownloading) {
-      setElapsedSeconds(0);
+    if (!isDownloading || isCompleted) {
+      if (!isDownloading && !isCompleted) setElapsedSeconds(0);
       return;
     }
     const timer = setInterval(() => {
       setElapsedSeconds((prev) => prev + 1);
     }, 1000);
     return () => clearInterval(timer);
-  }, [isDownloading]);
+  }, [isDownloading, isCompleted]);
 
   useEffect(() => {
     if (!data) return;
@@ -81,16 +83,18 @@ export const SyncConfirmModal: React.FC<SyncConfirmModalProps> = ({
   const { source, originLabel, pendingItems } = data;
   const isDatosGov = originLabel.includes("datos.gov.co");
 
-  // Progreso asintótico (8% -> 92%) para reflejar avance continuo sin afirmar 100% antes de terminar
-  const progressPct = isDownloading
-    ? Math.min(92, Math.round(8 + 84 * (1 - Math.exp(-elapsedSeconds / 25))))
+  const progressPct = isCompleted
+    ? 100
+    : isDownloading
+    ? Math.min(95, Math.round(10 + 85 * (1 - Math.exp(-elapsedSeconds / 22))))
     : 0;
-  const stageText =
-    elapsedSeconds < 4
-      ? "Conectando con el origen oficial..."
-      : elapsedSeconds < 18
-      ? "Descargando y procesando registros..."
-      : "Consolidando archivos, ETL/estado.json y Guia/LEEME.txt...";
+  const stageText = isCompleted
+    ? "¡Descarga y documentación completadas!"
+    : elapsedSeconds < 4
+    ? "Conectando con el origen oficial..."
+    : elapsedSeconds < 18
+    ? "Descargando y procesando registros..."
+    : "Consolidando archivos, estado, LEEME y diccionarios...";
   const mins = String(Math.floor(elapsedSeconds / 60)).padStart(2, "0");
   const secs = String(elapsedSeconds % 60).padStart(2, "0");
 
@@ -132,7 +136,7 @@ export const SyncConfirmModal: React.FC<SyncConfirmModalProps> = ({
 
         {/* Cuerpo */}
         <div className="p-6 overflow-y-auto bg-cadit-fog space-y-4">
-          {isDownloading && (
+          {(isDownloading || isCompleted) && (
             <div
               className="bg-white rounded-xl border border-cadit-blue/30 p-4 shadow-xs space-y-2.5"
               role="status"
@@ -140,7 +144,7 @@ export const SyncConfirmModal: React.FC<SyncConfirmModalProps> = ({
             >
               <div className="flex items-center justify-between gap-2 text-xs">
                 <div className="flex items-center gap-2 font-bold text-cadit-blue">
-                  <RefreshCw className="w-4 h-4 animate-spin shrink-0" />
+                  <RefreshCw className={`w-4 h-4 shrink-0 ${isCompleted ? "" : "animate-spin"}`} />
                   <span>{stageText}</span>
                 </div>
                 <span className="font-mono text-[11px] font-semibold text-cadit-navy bg-cadit-fog px-2 py-0.5 rounded border border-slate-200">
@@ -148,15 +152,17 @@ export const SyncConfirmModal: React.FC<SyncConfirmModalProps> = ({
                 </span>
               </div>
 
-              <div className="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
+              <div className="w-full h-3 bg-slate-200 rounded-full overflow-hidden">
                 <div
-                  className="h-full bg-linear-to-r from-cadit-blue via-sky-500 to-cadit-yellow rounded-full transition-all duration-700 ease-out animate-pulse"
+                  className="h-full bg-gradient-to-r from-[#004A93] via-blue-600 to-sky-500 rounded-full transition-all duration-500 ease-out"
                   style={{ width: `${progressPct}%` }}
                 />
               </div>
 
               <p className="text-[11px] text-slate-500">
-                La extracción está corriendo en segundo plano. No cierres esta ventana hasta que finalice.
+                {isCompleted
+                  ? "Actualización finalizada al 100%."
+                  : "La extracción está corriendo en segundo plano. No cierres esta ventana hasta que finalice."}
               </p>
             </div>
           )}
