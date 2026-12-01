@@ -30,6 +30,7 @@ const DATOS_ABIERTOS_MAP: Record<string, string> = {
 
 const SOURCE_FOLDER_MAP: Record<string, string> = {
   ole: "OLE",
+  convocatorias: "CONVOCATORIAS",
   sineb: "SINEB",
   patentes_sic: "PATENTES_SIC",
   icetex: "ICETEX",
@@ -41,8 +42,41 @@ const SOURCE_FOLDER_MAP: Record<string, string> = {
   rues: "RUES",
 };
 
+function getArchivosStatsSync(folderDir: string): { hasFiles: boolean; latestMtime: Date | null } {
+  const archivosDir = path.join(folderDir, "Archivos");
+  if (!fs.existsSync(archivosDir)) return { hasFiles: false, latestMtime: null };
+  let hasFiles = false;
+  let latestMs = 0;
+
+  function walk(dir: string) {
+    const entries = fs.readdirSync(dir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.name.startsWith(".") || entry.name.toLowerCase() === "desktop.ini" || entry.name.toLowerCase() === "thumbs.db") {
+        continue;
+      }
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isFile()) {
+        hasFiles = true;
+        const st = fs.statSync(fullPath);
+        if (st.mtimeMs > latestMs) latestMs = st.mtimeMs;
+      } else if (entry.isDirectory()) {
+        walk(fullPath);
+      }
+    }
+  }
+
+  try {
+    walk(archivosDir);
+  } catch {
+    return { hasFiles: false, latestMtime: null };
+  }
+  return { hasFiles, latestMtime: latestMs > 0 ? new Date(latestMs) : null };
+}
+
 function readPendingFromEstadoJson(basePath: string, folderName: string) {
-  const estadoPath = path.join(basePath, folderName, "ETL", "estado.json");
+  const folderDir = path.join(basePath, folderName);
+  const estadoPath = path.join(folderDir, "ETL", "estado.json");
+  const { hasFiles: hasArchivosData, latestMtime } = getArchivosStatsSync(folderDir);
   if (!fs.existsSync(estadoPath)) {
     return { hasPendingUpdates: true, estadoDetalle: "sin_descarga", pendingItems: [], originLabel: "" };
   }
@@ -54,25 +88,60 @@ function readPendingFromEstadoJson(basePath: string, folderName: string) {
 
     for (const [clave, p] of Object.entries(productosObj)) {
       const prod = p as any;
-      const st = String(prod?.estado || "sin_descarga").toLowerCase();
+      let st = String(prod?.estado || "sin_descarga").toLowerCase();
+      let corteDesc = prod?.corte_descargado ?? null;
+      let nota = prod?.nota ?? null;
+
+      if (!hasArchivosData && st === "al_dia") {
+        st = "sin_descarga";
+        corteDesc = null;
+        nota = "No se encontraron archivos en Archivos/ (descarga eliminada o pendiente).";
+      } else if (hasArchivosData && latestMtime && st === "sin_descarga" && !corteDesc) {
+        corteDesc = `${latestMtime.toISOString().slice(0, 10)} (local)`;
+        if (prod?.corte_disponible) {
+          const dispDate = new Date(prod.corte_disponible);
+          if (!isNaN(dispDate.getTime())) {
+            if (latestMtime >= dispDate) {
+              st = "al_dia";
+              nota = "Conciliado automáticamente con archivos locales en Archivos/.";
+            } else {
+              st = "datos_nuevos";
+              nota = "Existen archivos locales previos, pero hay un corte más reciente disponible.";
+            }
+          }
+        } else {
+          st = "al_dia";
+          nota = "Archivos locales presentes en Archivos/ (sin corte remoto 4x4 configurado).";
+        }
+      }
+
       if (st === "datos_nuevos" || st === "sin_descarga" || st === "vencida") {
         hasPendingUpdates = true;
         pendingItems.push({
           clave,
           nombre: prod?.nombre || clave,
           estado: st,
-          corte_descargado: prod?.corte_descargado ?? null,
+          corte_descargado: hasArchivosData ? corteDesc : null,
           corte_disponible: prod?.corte_disponible ?? null,
-          nota: prod?.nota ?? null,
+          nota,
         });
       }
     }
 
+    if (!hasArchivosData && !hasPendingUpdates) {
+      hasPendingUpdates = true;
+    }
+
     return {
       hasPendingUpdates,
-      estadoDetalle: String(raw?.estado || "sin_descarga"),
+      estadoDetalle: !hasArchivosData ? "sin_descarga" : (hasPendingUpdates ? String(raw?.estado || "datos_nuevos") : "al_dia"),
       pendingItems,
-      originLabel: raw?.extractor === "datos_abiertos_downloader" ? "datos.gov.co (Socrata)" : "OLE · Mineducación (O3 Web)",
+      originLabel:
+        raw?.extractor === "datos_abiertos_downloader"
+          ? "datos.gov.co (Socrata)"
+          : raw?.extractor === "convocatorias_minciencias"
+          ? "Minciencias · minciencias.gov.co/convocatorias/todas"
+          : "OLE · Mineducación (O3 Web)",
     };
   } catch {
     return { hasPendingUpdates: true, estadoDetalle: "sin_descarga", pendingItems: [], originLabel: "" };
@@ -97,6 +166,7 @@ export async function POST(request: NextRequest) {
     const label = String(sourceName || sourceId);
     const normalizedId = String(sourceId || "").toLowerCase();
     const isOle = normalizedId === "ole" || label.toLowerCase().includes("ole");
+    const isConvocatorias = normalizedId === "convocatorias";
     const isCheckAllDatosAbiertos = normalizedId === "datos_abiertos_all" || sourceName === "DATOS_ABIERTOS_ALL";
     const catalogKey = DATOS_ABIERTOS_MAP[normalizedId];
     const basePath = getFuentesBasePath();
@@ -137,6 +207,56 @@ export async function POST(request: NextRequest) {
         message: isCheck
           ? "Verificación de OLE completada."
           : "Sincronización de OLE completada.",
+        output: stdout || stderr,
+        hadError,
+        requiresConfirmation: isCheck && preview ? preview.hasPendingUpdates : false,
+        checkSummary: preview,
+        fecha: new Date().toLocaleString("es-CO", {
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+        }),
+      });
+    }
+
+    // Flujo CONVOCATORIAS (Minciencias) usando extractores/convocatorias/main.py
+    if (isConvocatorias) {
+      const convDir = path.join(process.cwd(), "extractores", "convocatorias");
+      const venvPython = path.join(convDir, ".venv", "Scripts", "python.exe");
+      const pythonBin = fs.existsSync(venvPython) ? venvPython : "python";
+
+      const isCheck = action === "check";
+      const cliArgs = isCheck
+        ? ["main.py", "--verificar", "--fuentes-base", basePath]
+        : ["main.py", "--fuentes-base", basePath];
+
+      let stdout = "";
+      let stderr = "";
+      let hadError = false;
+
+      try {
+        const res = await execFileAsync(pythonBin, cliArgs, {
+          cwd: convDir,
+          timeout: 300000,
+        });
+        stdout = res.stdout;
+        stderr = res.stderr;
+      } catch (err: any) {
+        stdout = err.stdout || "";
+        stderr = err.stderr || err.message || "";
+        hadError = true;
+      }
+
+      const preview = isCheck ? readPendingFromEstadoJson(basePath, "CONVOCATORIAS") : null;
+
+      return NextResponse.json({
+        status: hadError ? "warning" : "success",
+        message: isCheck
+          ? "Verificación de CONVOCATORIAS completada."
+          : "Sincronización de CONVOCATORIAS completada.",
         output: stdout || stderr,
         hadError,
         requiresConfirmation: isCheck && preview ? preview.hasPendingUpdates : false,

@@ -2,8 +2,11 @@
 
 import React from "react";
 import { DataSource, DocType, SourceStatus, ProductoEstado } from "@/types/source";
+import { getSyncButtonMeta } from "@/lib/sourceAction";
 import { 
   RefreshCw, 
+  Download,
+  RotateCcw,
   FileText, 
   BookOpen, 
   Info,
@@ -335,18 +338,24 @@ export const SourceCard: React.FC<SourceCardProps> = ({
           </button>
         )}
 
-        {/* Botón Principal de Sincronización para todas las fuentes (incluyendo OLE y Datos Abiertos) */}
-        <button
-          onClick={() => onUpdate(source)}
-          disabled={isUpdating}
-          className="w-full bg-cadit-yellow hover:bg-cadit-ochre active:scale-[0.99] text-cadit-navy font-bold py-2.5 px-4 rounded-lg transition-all duration-200 shadow-xs flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer text-sm"
-          title={`Verificar y sincronizar ${source.name}`}
-        >
-          <RefreshCw
-            className={`w-4 h-4 ${isUpdating ? "animate-spin text-cadit-navy" : "text-cadit-navy"}`}
-          />
-          <span>{isUpdating ? "Verificando fuente..." : "Sincronizar Fuente"}</span>
-        </button>
+        {/* Botón Principal de Sincronización según estado de la fuente */}
+        {(() => {
+          const btnMeta = getSyncButtonMeta(source, isUpdating);
+          const BtnIcon = btnMeta.icon === "download" ? Download : btnMeta.icon === "retry" ? RotateCcw : RefreshCw;
+          return (
+            <button
+              onClick={() => onUpdate(source)}
+              disabled={isUpdating}
+              className="w-full bg-cadit-yellow hover:bg-cadit-ochre active:scale-[0.99] text-cadit-navy font-bold py-2.5 px-4 rounded-lg transition-all duration-200 shadow-xs flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer text-sm"
+              title={`${btnMeta.label} (${source.name})`}
+            >
+              <BtnIcon
+                className={`w-4 h-4 ${btnMeta.spinning ? "animate-spin text-cadit-navy" : "text-cadit-navy"}`}
+              />
+              <span>{btnMeta.label}</span>
+            </button>
+          );
+        })()}
 
         {/* Enlaces Secundarios: Ver LEEME, Ver Diccionario y Ver Descripción General */}
         <div className="space-y-2 pt-1">

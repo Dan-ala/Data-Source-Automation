@@ -227,14 +227,29 @@ def update_leeme_file(
 
     now_str = datetime.now(BOGOTA_TZ).strftime("%Y-%m-%d %H:%M:%S %Z")
     domain = cfg.get("domain", "www.datos.gov.co")
+    responsable = getpass.getuser()
+
+    doc_names = [f["nombre"] for f in downloaded_files] if downloaded_files else [
+        f"{(p.get('nombre') or ds_id)} ({ds_id})" for ds_id, p in productos.items()
+    ]
+    doc_line = ", ".join(doc_names) if doc_names else cfg.get("display_name", source_key)
+    urls_line = ", ".join(f"https://{domain}/d/{ds_id}" for ds_id in productos.keys()) or f"https://{domain}"
+    cortes = [p.get("corte_descargado") or p.get("corte_disponible") for p in productos.values() if (p.get("corte_descargado") or p.get("corte_disponible"))]
+    periodo_line = f"{cfg.get('frecuencia_publicacion', 'N/D')} | Cortes: {', '.join(cortes) if cortes else 'N/D'}"
 
     lines = [
         BLOCK_START,
-        f"Fuente: {cfg.get('display_name', source_key)} ({source_key})",
-        f"Extractor: datos_abiertos_downloader (CADIT UNIMINUTO)",
-        f"Estado global: {estado_global}",
-        f"Última verificación/actualización: {now_str}",
-        f"Responsable: {getpass.getuser()}",
+        f"Documento: - {doc_line}",
+        f"URL: {urls_line}",
+        f"Periodo: {periodo_line}",
+        "",
+        f"Consultado por: {responsable}",
+        f"Fecha: {now_str}",
+        "",
+        "Observación:",
+        f"- Fuente: {cfg.get('display_name', source_key)} ({source_key})",
+        "- Extractor: datos_abiertos_downloader (CADIT UNIMINUTO)",
+        f"- Estado global: {estado_global}",
         "",
         "Datasets configurados (datos.gov.co):",
     ]

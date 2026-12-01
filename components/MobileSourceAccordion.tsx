@@ -2,9 +2,12 @@
 
 import React, { useState } from "react";
 import { DataSource, DocType } from "@/types/source";
+import { getSyncButtonMeta } from "@/lib/sourceAction";
 import {
   ChevronDown,
   RefreshCw,
+  Download,
+  RotateCcw,
   FileText,
   BookOpen,
   Info,
@@ -156,15 +159,21 @@ export const MobileSourceAccordion: React.FC<MobileSourceAccordionProps> = ({
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => onUpdate(source)}
-                  disabled={isUpdating}
-                  className="w-full min-h-[44px] bg-cadit-yellow hover:bg-cadit-ochre text-cadit-navy font-bold py-2.5 px-4 rounded-lg text-xs flex items-center justify-center gap-2 shadow-2xs disabled:opacity-60 cursor-pointer"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isUpdating ? "animate-spin" : ""}`} />
-                  <span>{isUpdating ? "Verificando fuente..." : "Sincronizar Fuente"}</span>
-                </button>
+                {(() => {
+                  const btnMeta = getSyncButtonMeta(source, isUpdating);
+                  const BtnIcon = btnMeta.icon === "download" ? Download : btnMeta.icon === "retry" ? RotateCcw : RefreshCw;
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => onUpdate(source)}
+                      disabled={isUpdating}
+                      className="w-full min-h-[44px] bg-cadit-yellow hover:bg-cadit-ochre text-cadit-navy font-bold py-2.5 px-4 rounded-lg text-xs flex items-center justify-center gap-2 shadow-2xs disabled:opacity-60 cursor-pointer"
+                    >
+                      <BtnIcon className={`w-3.5 h-3.5 ${btnMeta.spinning ? "animate-spin" : ""}`} />
+                      <span>{btnMeta.label}</span>
+                    </button>
+                  );
+                })()}
 
                 <div className="grid grid-cols-2 gap-2">
                   <button

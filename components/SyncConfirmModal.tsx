@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { DataSource } from "@/types/source";
 import {
   X,
@@ -54,6 +54,19 @@ export const SyncConfirmModal: React.FC<SyncConfirmModalProps> = ({
   onCancel,
   onConfirm,
 }) => {
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+
+  useEffect(() => {
+    if (!isDownloading) {
+      setElapsedSeconds(0);
+      return;
+    }
+    const timer = setInterval(() => {
+      setElapsedSeconds((prev) => prev + 1);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isDownloading]);
+
   useEffect(() => {
     if (!data) return;
     const handleKey = (e: KeyboardEvent) => {
@@ -67,6 +80,19 @@ export const SyncConfirmModal: React.FC<SyncConfirmModalProps> = ({
 
   const { source, originLabel, pendingItems } = data;
   const isDatosGov = originLabel.includes("datos.gov.co");
+
+  // Progreso asintótico (8% -> 92%) para reflejar avance continuo sin afirmar 100% antes de terminar
+  const progressPct = isDownloading
+    ? Math.min(92, Math.round(8 + 84 * (1 - Math.exp(-elapsedSeconds / 25))))
+    : 0;
+  const stageText =
+    elapsedSeconds < 4
+      ? "Conectando con el origen oficial..."
+      : elapsedSeconds < 18
+      ? "Descargando y procesando registros..."
+      : "Consolidando archivos, ETL/estado.json y Guia/LEEME.txt...";
+  const mins = String(Math.floor(elapsedSeconds / 60)).padStart(2, "0");
+  const secs = String(elapsedSeconds % 60).padStart(2, "0");
 
   return (
     <div
@@ -106,6 +132,35 @@ export const SyncConfirmModal: React.FC<SyncConfirmModalProps> = ({
 
         {/* Cuerpo */}
         <div className="p-6 overflow-y-auto bg-cadit-fog space-y-4">
+          {isDownloading && (
+            <div
+              className="bg-white rounded-xl border border-cadit-blue/30 p-4 shadow-xs space-y-2.5"
+              role="status"
+              aria-live="polite"
+            >
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 font-bold text-cadit-blue">
+                  <RefreshCw className="w-4 h-4 animate-spin shrink-0" />
+                  <span>{stageText}</span>
+                </div>
+                <span className="font-mono text-[11px] font-semibold text-cadit-navy bg-cadit-fog px-2 py-0.5 rounded border border-slate-200">
+                  {mins}:{secs} • {progressPct}%
+                </span>
+              </div>
+
+              <div className="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-linear-to-r from-cadit-blue via-sky-500 to-cadit-yellow rounded-full transition-all duration-700 ease-out animate-pulse"
+                  style={{ width: `${progressPct}%` }}
+                />
+              </div>
+
+              <p className="text-[11px] text-slate-500">
+                La extracción está corriendo en segundo plano. No cierres esta ventana hasta que finalice.
+              </p>
+            </div>
+          )}
+
           <div className="bg-white rounded-xl border border-slate-200 p-4 text-xs text-slate-700 space-y-1.5">
             <p className="font-semibold text-cadit-navy">
               Se detectaron actualizaciones o descargas pendientes para{" "}

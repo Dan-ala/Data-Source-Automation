@@ -451,6 +451,37 @@ async function inspectFolderMetadata(folderPath: string): Promise<{
   return { hasDiccionario, hasLeeme, filesCount, lastUpdated, status };
 }
 
+async function getArchivosStats(folderPath: string): Promise<{ hasFiles: boolean; latestMtime: Date | null }> {
+  const archivosDir = path.join(folderPath, "Archivos");
+  let hasFiles = false;
+  let latestMs = 0;
+
+  async function walkArchivos(dir: string) {
+    const entries = await fs.readdir(dir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.name.startsWith(".") || entry.name.toLowerCase() === "desktop.ini" || entry.name.toLowerCase() === "thumbs.db") {
+        continue;
+      }
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isFile()) {
+        hasFiles = true;
+        const st = await fs.stat(fullPath);
+        if (st.mtimeMs > latestMs) latestMs = st.mtimeMs;
+      } else if (entry.isDirectory()) {
+        await walkArchivos(fullPath);
+      }
+    }
+  }
+
+  try {
+    await walkArchivos(archivosDir);
+  } catch {
+    return { hasFiles: false, latestMtime: null };
+  }
+
+  return { hasFiles, latestMtime: latestMs > 0 ? new Date(latestMs) : null };
+}
+
 async function readEjecucionesSummary(folderPath: string): Promise<ExecutionSummary | undefined> {
   const jsonlPath = path.join(folderPath, "ETL", "ejecuciones.jsonl");
   try {
@@ -594,6 +625,70 @@ export async function GET() {
     let status: SourceStatus = meta.status;
 
     // 3. Regla 4: Compatibilidad con status actual ("Al día" | "Desactualizado" | "Fallo"):
+    // - Si Archivos/ está vacía (ej. descarga eliminada), forzar sin_descarga -> Desactualizado
+    // - Si estado.json dice sin_descarga pero ya hay archivos locales en Archivos/ con fecha >= corte_disponible, conciliar a al_dia
+    if (tieneEstadoJson) {
+      const archivosStats = await getArchivosStats(targetFolder);
+      if (!archivosStats.hasFiles && (estadoDetalle === "al_dia" || !estadoDetalle)) {
+        estadoDetalle = "sin_descarga";
+        if (productos) {
+          productos = productos.map((pr) =>
+            pr.estado === "al_dia"
+              ? { ...pr, estado: "sin_descarga", nota: "No se encontraron archivos en Archivos/ (descarga eliminada o pendiente)." }
+              : pr
+          );
+        }
+      } else if (archivosStats.hasFiles && archivosStats.latestMtime && productos && productos.length > 0) {
+        const localDateLabel = `${archivosStats.latestMtime.toISOString().slice(0, 10)} (local)`;
+        let changed = false;
+        productos = productos.map((pr) => {
+          if (pr.estado === "sin_descarga" && !pr.corte_descargado) {
+            if (pr.corte_disponible) {
+              const dispDate = new Date(pr.corte_disponible);
+              if (!isNaN(dispDate.getTime())) {
+                changed = true;
+                if (archivosStats.latestMtime! >= dispDate) {
+                  return {
+                    ...pr,
+                    estado: "al_dia",
+                    corte_descargado: localDateLabel,
+                    nota: "Conciliado automáticamente con archivos locales en Archivos/.",
+                  };
+                }
+                return {
+                  ...pr,
+                  estado: "datos_nuevos",
+                  corte_descargado: localDateLabel,
+                  nota: "Existen archivos locales previos, pero hay un corte más reciente disponible.",
+                };
+              }
+            } else {
+              // Fuentes sin corte remoto configurado (ej. catalogo_pendiente con datos locales en Archivos/)
+              changed = true;
+              return {
+                ...pr,
+                estado: "al_dia",
+                corte_descargado: localDateLabel,
+                nota: "Archivos locales presentes en Archivos/ (sin corte remoto 4x4 configurado).",
+              };
+            }
+          }
+          return pr;
+        });
+
+        if (changed) {
+          const ORDEN_GRAVEDAD = ["fallida", "datos_nuevos", "vencida", "sin_descarga", "al_dia"];
+          const estadosPresentes = new Set(productos.map((pr) => pr.estado));
+          for (const grav of ORDEN_GRAVEDAD) {
+            if (estadosPresentes.has(grav)) {
+              estadoDetalle = grav;
+              break;
+            }
+          }
+        }
+      }
+    }
+
     if (tieneEstadoJson && estadoDetalle) {
       if (estadoDetalle === "al_dia") {
         status = "Al día";

@@ -136,17 +136,21 @@ def generar_leeme(parametros: Union[Dict[str, Any], Any], archivos_generados: Li
 
     archivos_bloque = "\n".join(lineas_archivos)
 
+    doc_resumen = ", ".join(a.name for a in archivos_paths) if archivos_paths else "Sin archivos generados"
     nuevo_bloque = (
         "================================================================================\n"
         "GUIA OPERATIVA / REGISTRO DE DESCARGA - OLE\n"
         "CADIT - UNIMINUTO (Data Sources Automation - DSA)\n"
         "================================================================================\n"
-        f"Dirección de descarga: {direccion_descarga}\n"
-        f"Fecha de descarga:     {fecha_descarga}\n"
-        f"Periodo cubierto:      {periodo_cubierto}\n"
-        f"Quién descargó:        {quien_descargo}\n"
-        f"Filtros aplicados:     {filtros_aplicados}\n"
+        f"Documento: - {doc_resumen}\n"
+        f"URL: {direccion_descarga}\n"
+        f"Periodo: {periodo_cubierto}\n"
         "\n"
+        f"Consultado por: {quien_descargo}\n"
+        f"Fecha: {fecha_descarga}\n"
+        "\n"
+        "Observación:\n"
+        f"- Filtros aplicados: {filtros_aplicados}\n"
         "Archivos generados:\n"
         f"{archivos_bloque}\n"
     )
