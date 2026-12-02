@@ -55,6 +55,12 @@ def parse_arguments():
         help="Ruta de la carpeta donde se guardarán los archivos CSV generados."
     )
     parser.add_argument(
+        "--meta-dir",
+        type=str,
+        default=None,
+        help="Ruta de la carpeta de trazabilidad (ETL/, Guia/)."
+    )
+    parser.add_argument(
         "--departamento",
         type=str,
         default=DEPARTAMENTO_OBJETIVO,
@@ -88,6 +94,8 @@ def parse_arguments():
 
 def main():
     args = parse_arguments()
+    if args.meta_dir:
+        os.environ["OLE_META_DIR"] = args.meta_dir
 
     if args.verificar:
         print("=== MODO VERIFICACIÓN DE ACTUALIZACIONES OLE ===")

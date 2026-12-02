@@ -126,7 +126,7 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
               </div>
               <p className="text-xs text-white/80 mt-0.5 truncate max-w-xl">
                 Ruta activa: <code className="bg-cadit-navy/40 px-1.5 py-0.5 rounded text-cadit-yellow text-[11px] font-mono">
-                  FUENTES_T/{source.subPath || source.name}/{filename || defaultPath}
+                  TRAZABILIDAD_DSA/{source.subPath || source.name}/{filename || defaultPath}
                 </code>
               </p>
             </div>

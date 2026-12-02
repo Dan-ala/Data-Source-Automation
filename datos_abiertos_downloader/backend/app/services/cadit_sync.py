@@ -290,6 +290,19 @@ def update_leeme_file(
     return leeme_path
 
 
+LANDING_REL_MAP: dict[str, str] = {
+    "SINEB": "educacion/sineb/sineb",
+    "PATENTES_SIC": "innovacion/patentes/patentes",
+    "ICETEX": "educacion/icetex/icetex",
+    "LATAM": "educacion/latam/latam",
+    "SENA": "educacion/sena/sena",
+    "MINTIC": "innovacion/mintic/mintic",
+    "TURISMO": "servicios/registro_nacional_turismo/registro_nacional_turismo",
+    "PLANESDESARROLLO": "territorio/planes_desarrollo/planes_desarrollo",
+    "RUES": "territorio/rues/rues",
+}
+
+
 async def sync_cadit_source(
     source_key: str,
     cfg: dict[str, Any],
@@ -298,14 +311,16 @@ async def sync_cadit_source(
     force: bool = False,
     socrata_client: SocrataClient | None = None,
     download_manager: DownloadManager | None = None,
+    archivos_dir_override: Path | None = None,
+    meta_dir_override: Path | None = None,
 ) -> dict[str, Any]:
     """
     Sincroniza o verifica una fuente institucional de Datos Abiertos:
     consulta metadata en Socrata, descarga si corresponde, actualiza estado.json,
     ejecuciones.jsonl y Guia/LEEME.txt.
     """
-    source_dir = base_path / cfg["folder"]
-    archivos_dir = source_dir / "Archivos"
+    source_dir = meta_dir_override or (base_path / cfg["folder"])
+    archivos_dir = archivos_dir_override or (source_dir / "Archivos")
     etl_dir = source_dir / "ETL"
     archivos_dir.mkdir(parents=True, exist_ok=True)
     etl_dir.mkdir(parents=True, exist_ok=True)

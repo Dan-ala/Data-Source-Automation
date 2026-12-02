@@ -158,14 +158,16 @@ def _registrar_ejecucion(fuente_dir: Path, inicio_dt: datetime, resultado: str, 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Extractor TerriData DNP (DSA CADIT)")
     parser.add_argument("--fuentes-base", type=str, default=None, help="Ruta base de FUENTES_T")
+    parser.add_argument("--archivos-dir", type=str, default=None, help="Carpeta destino directa para los datos (Landing Zone)")
+    parser.add_argument("--meta-dir", type=str, default=None, help="Carpeta destino para trazabilidad (ETL/, Guia/)")
     parser.add_argument("--verificar", action="store_true", help="Verifica por HEAD sin descargar el ZIP")
     args = parser.parse_args()
 
     inicio_dt = datetime.now(timezone.utc)
     inicio = time.time()
     fuentes_base = resolver_fuentes_base(args.fuentes_base)
-    fuente_dir = fuentes_base / "TerriData"
-    archivos_dir = fuente_dir / "Archivos"
+    fuente_dir = Path(args.meta_dir) if args.meta_dir else (fuentes_base / "TerriData")
+    archivos_dir = Path(args.archivos_dir) if args.archivos_dir else (fuente_dir / "Archivos")
     archivos_dir.mkdir(parents=True, exist_ok=True)
     zip_destino = archivos_dir / OUTPUT_FILENAME
 

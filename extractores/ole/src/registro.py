@@ -29,8 +29,15 @@ def resolver_carpeta_etl(output_dir: Optional[Union[Path, str]] = None) -> Path:
     - Si pertenece a la estructura oficial institucional de OLE (con 'Archivos'),
       resuelve 'ETL/' como hermana de 'Archivos/' y 'Guia/'.
     - Si se usa el fallback local ('data/salida'), escribe en 'data/salida/ETL/'.
+    - Si se define OLE_META_DIR (o --meta-dir), escribe ETL/ directamente allí.
     - Si no existe la carpeta, la crea.
     """
+    meta_env = os.getenv("OLE_META_DIR")
+    if meta_env:
+        etl_dir = Path(meta_env) / "ETL"
+        etl_dir.mkdir(parents=True, exist_ok=True)
+        return etl_dir
+
     if output_dir:
         out_path = Path(output_dir)
         curr = out_path.resolve() if out_path.is_absolute() else out_path

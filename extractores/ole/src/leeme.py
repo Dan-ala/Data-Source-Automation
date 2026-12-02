@@ -17,8 +17,15 @@ def resolver_carpeta_guia(output_dir: Optional[Union[Path, str]] = None) -> Path
     - Si la ruta pertenece a la estructura oficial institucional de OLE (con 'Archivos'),
       resuelve la carpeta 'Guia/' como hermana de 'Archivos/'.
     - Si se usa el fallback local ('data/salida'), escribe en 'data/salida/Guia/'.
+    - Si se define OLE_META_DIR (o --meta-dir), escribe Guia/ directamente allí.
     - Si no existe la carpeta, la crea.
     """
+    meta_env = os.getenv("OLE_META_DIR")
+    if meta_env:
+        guia_dir = Path(meta_env) / "Guia"
+        guia_dir.mkdir(parents=True, exist_ok=True)
+        return guia_dir
+
     target = Path(output_dir) if output_dir else DEFAULT_SALIENTES_DIR
 
     # Caso 1: Fallback local (data/salida) o dentro de él

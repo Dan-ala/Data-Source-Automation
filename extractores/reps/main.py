@@ -136,6 +136,8 @@ def _cargar_productos_previos(fuente_dir: Path) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Extractor REPS MinSalud (DSA CADIT)")
     parser.add_argument("--fuentes-base", type=str, default=None, help="Ruta base de FUENTES_T")
+    parser.add_argument("--archivos-dir", type=str, default=None, help="Carpeta destino directa para los 7 archivos de datos")
+    parser.add_argument("--meta-dir", type=str, default=None, help="Carpeta destino para trazabilidad (ETL/, Guia/)")
     parser.add_argument("--verificar", action="store_true", help="Verifica los 7 módulos sin descargar")
     parser.add_argument("--retries", type=int, default=3, help="Reintentos HTTP por petición")
     args = parser.parse_args()
@@ -143,8 +145,8 @@ def main() -> int:
     inicio_dt = datetime.now(timezone.utc)
     inicio = time.time()
     fuentes_base = resolver_fuentes_base(args.fuentes_base)
-    fuente_dir = fuentes_base / "REPS"
-    archivos_dir = fuente_dir / "Archivos"
+    fuente_dir = Path(args.meta_dir) if args.meta_dir else (fuentes_base / "REPS")
+    archivos_dir = Path(args.archivos_dir) if args.archivos_dir else (fuentes_base / "REPS" / "Archivos")
     archivos_dir.mkdir(parents=True, exist_ok=True)
 
     ahora = datetime.now(timezone.utc)

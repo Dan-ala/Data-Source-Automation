@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import fs from "fs/promises";
 import path from "path";
 import { DataSource, SourceStatus, ProductoEstado, UltimoErrorVerificacion, SubSourceItem, ExecutionSummary, ImpactMetrics } from "@/types/source";
-import { getFuentesBasePath } from "@/lib/config";
+import { getCustomArchivosDir, getCustomMetaDir, getFuentesBasePath, getLandingBasePath, getTrazabilidadBasePath } from "@/lib/config";
 
 // Fuentes institucionales organizadas por las 6 categorías definidas por OEDE - CADIT
 const TARGET_SOURCES = [
@@ -452,10 +452,14 @@ async function inspectFolderMetadata(folderPath: string): Promise<{
   return { hasDiccionario, hasLeeme, filesCount, lastUpdated, status };
 }
 
-async function getArchivosStats(folderPath: string): Promise<{ hasFiles: boolean; latestMtime: Date | null }> {
-  const archivosDir = path.join(folderPath, "Archivos");
+async function getArchivosStats(
+  folderPath: string,
+  customArchivosDir?: string
+): Promise<{ hasFiles: boolean; latestMtime: Date | null; fileCount: number }> {
+  const archivosDir = customArchivosDir || path.join(folderPath, "Archivos");
   let hasFiles = false;
   let latestMs = 0;
+  let fileCount = 0;
 
   async function walkArchivos(dir: string) {
     const entries = await fs.readdir(dir, { withFileTypes: true });
@@ -466,6 +470,7 @@ async function getArchivosStats(folderPath: string): Promise<{ hasFiles: boolean
       const fullPath = path.join(dir, entry.name);
       if (entry.isFile()) {
         hasFiles = true;
+        fileCount++;
         const st = await fs.stat(fullPath);
         if (st.mtimeMs > latestMs) latestMs = st.mtimeMs;
       } else if (entry.isDirectory()) {
@@ -477,10 +482,10 @@ async function getArchivosStats(folderPath: string): Promise<{ hasFiles: boolean
   try {
     await walkArchivos(archivosDir);
   } catch {
-    return { hasFiles: false, latestMtime: null };
+    return { hasFiles: false, latestMtime: null, fileCount: 0 };
   }
 
-  return { hasFiles, latestMtime: latestMs > 0 ? new Date(latestMs) : null };
+  return { hasFiles, latestMtime: latestMs > 0 ? new Date(latestMs) : null, fileCount };
 }
 
 async function readEjecucionesSummary(folderPath: string): Promise<ExecutionSummary | undefined> {
@@ -534,7 +539,10 @@ export async function GET() {
   const resultSources: DataSource[] = [];
 
   for (const src of TARGET_SOURCES) {
-    const targetFolder = src.subFolder
+    const customMetaDir = getCustomMetaDir(src.id);
+    const targetFolder = customMetaDir
+      ? customMetaDir
+      : src.subFolder
       ? path.join(basePath, src.folder, src.subFolder)
       : path.join(basePath, src.folder);
 
@@ -618,18 +626,22 @@ export async function GET() {
     }
 
     // 2. Inspeccionar carpeta principal (existencia, diccionarios, guía, conteo y mtime)
+    const customArchivosDir = getCustomArchivosDir(src.id);
     const meta = await inspectFolderMetadata(targetFolder);
     const hasDiccionario = meta.hasDiccionario;
     const hasLeeme = meta.hasLeeme;
-    const filesCount = meta.filesCount;
+    let filesCount = meta.filesCount;
     const lastUpdatedFormatted = meta.lastUpdated;
     let status: SourceStatus = meta.status;
 
     // 3. Regla 4: Compatibilidad con status actual ("Al día" | "Desactualizado" | "Fallo"):
-    // - Si Archivos/ está vacía (ej. descarga eliminada), forzar sin_descarga -> Desactualizado
-    // - Si estado.json dice sin_descarga pero ya hay archivos locales en Archivos/ con fecha >= corte_disponible, conciliar a al_dia
+    // - Si Archivos/ (o Landing Zone) está vacía (ej. descarga eliminada), forzar sin_descarga -> Desactualizado
+    // - Si estado.json dice sin_descarga pero ya hay archivos locales con fecha >= corte_disponible, conciliar a al_dia
     if (tieneEstadoJson) {
-      const archivosStats = await getArchivosStats(targetFolder);
+      const archivosStats = await getArchivosStats(targetFolder, customArchivosDir);
+      if (customArchivosDir) {
+        filesCount = archivosStats.fileCount;
+      }
       if (!archivosStats.hasFiles && (estadoDetalle === "al_dia" || !estadoDetalle)) {
         estadoDetalle = "sin_descarga";
         if (productos) {
@@ -705,7 +717,7 @@ export async function GET() {
     if ("subSourcesConfig" in src && Array.isArray(src.subSourcesConfig)) {
       subSources = await Promise.all(
         src.subSourcesConfig.map(async (sub) => {
-          const subFolderPath = path.join(basePath, src.folder, sub.subFolder);
+          const subFolderPath = getCustomMetaDir(sub.id) || path.join(basePath, src.folder, sub.subFolder);
           const subMeta = await inspectFolderMetadata(subFolderPath);
           return {
             id: sub.id,
@@ -774,7 +786,8 @@ export async function GET() {
   };
 
   return NextResponse.json({
-    basePath,
+    basePath: getLandingBasePath(),
+    trazabilidadPath: getTrazabilidadBasePath(),
     mode: "read-only",
     timestamp: new Date().toISOString(),
     totalSources: resultSources.length,

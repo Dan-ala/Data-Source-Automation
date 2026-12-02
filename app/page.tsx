@@ -893,7 +893,7 @@ export default function DashboardPage() {
               <Info className="w-3.5 h-3.5 text-cadit-yellow shrink-0" />
               <span>Repositorio activo:</span>
               <code className="bg-cadit-navy/60 px-2 py-0.5 rounded text-cadit-yellow font-mono text-[10px] truncate">
-                {repoPath || "Detectando repositorio FUENTES_T..."}
+                {repoPath || "Detectando repositorio LANDING_BASE_EXTERNA..."}
               </code>
             </div>
             <span className="text-white/60">
@@ -1145,7 +1145,7 @@ export default function DashboardPage() {
               Inspeccionando repositorio institucional en modo solo lectura...
             </p>
             <p className="text-xs text-slate-500">
-              Conectando con G- Storage OEDE - VAC - FUENTES_T
+              Conectando con G- Storage OEDE - VAC - LANDING_BASE_EXTERNA y TRAZABILIDAD_DSA
             </p>
           </div>
         ) : filteredSources.length === 0 ? (

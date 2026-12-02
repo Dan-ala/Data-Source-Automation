@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import fs from "fs/promises";
 import path from "path";
-import { getFuentesBasePath } from "@/lib/config";
+import { getCustomMetaDir, getFuentesBasePath } from "@/lib/config";
 
 const SOURCE_MAP: Record<string, string> = {
   icetex: "ICETEX",
@@ -76,8 +76,9 @@ export async function GET(request: NextRequest) {
   const type = searchParams.get("type")?.toUpperCase() || "LEEME";
 
   const basePath = getFuentesBasePath();
+  const customMetaDir = getCustomMetaDir(source);
   const relativeFolder = SOURCE_MAP[source] || source.toUpperCase();
-  const targetDir = path.join(basePath, ...relativeFolder.split("/"));
+  const targetDir = customMetaDir || path.join(basePath, ...relativeFolder.split("/"));
 
   try {
     if (type === "LEEME") {

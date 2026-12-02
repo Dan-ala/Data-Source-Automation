@@ -436,13 +436,16 @@ def main():
     parser.add_argument("--limit", type=int, default=None, help="Limitar a N convocatorias (modo prueba)")
     parser.add_argument("--out", type=str, default=None, help="Ruta CSV de salida personalizada")
     parser.add_argument("--fuentes-base", type=str, default=None, help="Ruta base de FUENTES_T")
+    parser.add_argument("--archivos-dir", type=str, default=None, help="Carpeta destino directa para los datos (Landing Zone)")
+    parser.add_argument("--meta-dir", type=str, default=None, help="Carpeta destino para trazabilidad (ETL/, Guia/, Diccionarios/)")
     parser.add_argument("--verificar", action="store_true", help="Solo verifica disponibilidad en el portal y actualiza ETL/estado.json")
     args = parser.parse_args()
 
     inicio_dt = datetime.now(timezone.utc)
     inicio = time.time()
     fuentes_base = resolver_fuentes_base(args.fuentes_base)
-    fuente_dir = fuentes_base / "CONVOCATORIAS"
+    fuente_dir = Path(args.meta_dir) if args.meta_dir else (fuentes_base / "CONVOCATORIAS")
+    archivos_dir = Path(args.archivos_dir) if args.archivos_dir else (fuente_dir / "Archivos")
     session = crear_sesion()
 
     if args.verificar:
@@ -459,7 +462,7 @@ def main():
             except Exception:
                 corte_descargado = None
 
-        csv_actual = fuente_dir / "Archivos" / "minciencias.csv"
+        csv_actual = archivos_dir / "minciencias.csv"
         try:
             resp = session.get(LISTADO_URL, timeout=30)
             resp.raise_for_status()
@@ -540,7 +543,7 @@ def main():
         if args.out:
             csv_destino = Path(args.out)
         else:
-            csv_destino = fuente_dir / "Archivos" / "minciencias.csv"
+            csv_destino = archivos_dir / "minciencias.csv"
 
         csv_destino.parent.mkdir(parents=True, exist_ok=True)
         tmp_crudo = csv_destino.with_suffix(".tmp.csv")

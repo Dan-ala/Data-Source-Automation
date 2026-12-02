@@ -3,7 +3,7 @@ import { execFile } from "child_process";
 import path from "path";
 import fs from "fs";
 import util from "util";
-import { getFuentesBasePath } from "@/lib/config";
+import { getCustomArchivosDir, getCustomMetaDir, getFuentesBasePath, getLandingBasePath, getTrazabilidadBasePath } from "@/lib/config";
 
 const execFileAsync = util.promisify(execFile);
 
@@ -56,9 +56,15 @@ function resolvePythonWithPandas(): string {
   return "python";
 }
 
-async function runPostSyncDocGenerators(basePath: string, folderName: string): Promise<string> {
-  const sourceDir = path.join(basePath, ...folderName.split("/"));
-  const archivosDir = path.join(sourceDir, "Archivos");
+async function runPostSyncDocGenerators(
+  basePath: string,
+  folderName: string,
+  customArchivosDir?: string,
+  customMetaDir?: string
+): Promise<string> {
+  const sourceDir = customMetaDir || path.join(basePath, ...folderName.split("/"));
+  const archivosDir = customArchivosDir || path.join(sourceDir, "Archivos");
+  const descInputDir = customArchivosDir || sourceDir;
   const guiaDir = path.join(sourceDir, "Guia");
   const dictDir = path.join(sourceDir, "Diccionarios");
   const tag = folderName.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "").toUpperCase();
@@ -74,7 +80,7 @@ async function runPostSyncDocGenerators(basePath: string, folderName: string): P
         pythonBin,
         [
           descScript,
-          sourceDir,
+          descInputDir,
           "-o",
           path.join(guiaDir, `DESCRIPCION_GENERAL_${tag}.md`),
           "--skip-larger",
@@ -114,8 +120,11 @@ async function runPostSyncDocGenerators(basePath: string, folderName: string): P
   return logs.join("\n");
 }
 
-function getArchivosStatsSync(folderDir: string): { hasFiles: boolean; latestMtime: Date | null } {
-  const archivosDir = path.join(folderDir, "Archivos");
+function getArchivosStatsSync(
+  folderDir: string,
+  customArchivosDir?: string
+): { hasFiles: boolean; latestMtime: Date | null } {
+  const archivosDir = customArchivosDir || path.join(folderDir, "Archivos");
   if (!fs.existsSync(archivosDir)) return { hasFiles: false, latestMtime: null };
   let hasFiles = false;
   let latestMs = 0;
@@ -145,10 +154,15 @@ function getArchivosStatsSync(folderDir: string): { hasFiles: boolean; latestMti
   return { hasFiles, latestMtime: latestMs > 0 ? new Date(latestMs) : null };
 }
 
-function readPendingFromEstadoJson(basePath: string, folderName: string) {
-  const folderDir = path.join(basePath, folderName);
+function readPendingFromEstadoJson(
+  basePath: string,
+  folderName: string,
+  customArchivosDir?: string,
+  customMetaDir?: string
+) {
+  const folderDir = customMetaDir || path.join(basePath, folderName);
   const estadoPath = path.join(folderDir, "ETL", "estado.json");
-  const { hasFiles: hasArchivosData, latestMtime } = getArchivosStatsSync(folderDir);
+  const { hasFiles: hasArchivosData, latestMtime } = getArchivosStatsSync(folderDir, customArchivosDir);
   if (!fs.existsSync(estadoPath)) {
     return { hasPendingUpdates: true, estadoDetalle: "sin_descarga", pendingItems: [], originLabel: "" };
   }
@@ -252,7 +266,9 @@ export async function POST(request: NextRequest) {
     // Fase 2 (asíncrona desde UI): Generar Descripción General y Diccionario de Datos
     if (action === "docs") {
       const folderName = SOURCE_FOLDER_MAP[normalizedId] || label;
-      const docsOutput = await runPostSyncDocGenerators(basePath, folderName);
+      const customArchivosDir = getCustomArchivosDir(normalizedId);
+      const customMetaDir = getCustomMetaDir(normalizedId);
+      const docsOutput = await runPostSyncDocGenerators(basePath, folderName, customArchivosDir, customMetaDir);
       return NextResponse.json({
         status: "success",
         message: `Descripción General y Diccionario de ${label} actualizados.`,
@@ -263,14 +279,15 @@ export async function POST(request: NextRequest) {
     // Flujo OLE en background usando su CLI existente (extractores/ole/main.py)
     if (isOle) {
       const oleDir = path.join(process.cwd(), "extractores", "ole");
-      const oleOutDir = path.join(basePath, "OLE", "Archivos");
+      const oleOutDir = getCustomArchivosDir("ole") || path.join(basePath, "OLE", "Archivos");
+      const oleMetaDir = getCustomMetaDir("ole") || path.join(basePath, "OLE");
       const venvPython = path.join(oleDir, ".venv", "Scripts", "python.exe");
       const pythonBin = fs.existsSync(venvPython) ? venvPython : "python";
 
       const isCheck = action === "check";
       const cliArgs = isCheck
-        ? ["main.py", "--verificar", "--output-dir", oleOutDir]
-        : ["main.py", "--cli", "--departamento", "Colombia", "--output-dir", oleOutDir];
+        ? ["main.py", "--verificar", "--output-dir", oleOutDir, "--meta-dir", oleMetaDir]
+        : ["main.py", "--cli", "--departamento", "Colombia", "--output-dir", oleOutDir, "--meta-dir", oleMetaDir];
 
       let stdout = "";
       let stderr = "";
@@ -289,7 +306,7 @@ export async function POST(request: NextRequest) {
         hadError = true;
       }
 
-      const preview = isCheck ? readPendingFromEstadoJson(basePath, "OLE") : null;
+      const preview = isCheck ? readPendingFromEstadoJson(basePath, "OLE", oleOutDir, oleMetaDir) : null;
 
       return NextResponse.json({
         status: hadError ? "warning" : "success",
@@ -315,6 +332,8 @@ export async function POST(request: NextRequest) {
     // Flujo CONVOCATORIAS (Minciencias) usando extractores/convocatorias/main.py
     if (isConvocatorias) {
       const convDir = path.join(process.cwd(), "extractores", "convocatorias");
+      const customArchivosDir = getCustomArchivosDir("convocatorias");
+      const metaDir = getCustomMetaDir("convocatorias") || path.join(basePath, "CONVOCATORIAS");
       const venvPython = path.join(convDir, ".venv", "Scripts", "python.exe");
       const pythonBin = fs.existsSync(venvPython) ? venvPython : "python";
 
@@ -322,6 +341,9 @@ export async function POST(request: NextRequest) {
       const cliArgs = isCheck
         ? ["main.py", "--verificar", "--fuentes-base", basePath]
         : ["main.py", "--fuentes-base", basePath];
+      if (customArchivosDir) {
+        cliArgs.push("--archivos-dir", customArchivosDir, "--meta-dir", metaDir);
+      }
 
       let stdout = "";
       let stderr = "";
@@ -340,7 +362,7 @@ export async function POST(request: NextRequest) {
         hadError = true;
       }
 
-      const preview = isCheck ? readPendingFromEstadoJson(basePath, "CONVOCATORIAS") : null;
+      const preview = isCheck ? readPendingFromEstadoJson(basePath, "CONVOCATORIAS", customArchivosDir, metaDir) : null;
 
       return NextResponse.json({
         status: hadError ? "warning" : "success",
@@ -366,10 +388,15 @@ export async function POST(request: NextRequest) {
     // Flujo REPS (MinSalud) usando extractores/reps/main.py (librería estándar, 7 archivos diarios)
     if (isReps) {
       const repsDir = path.join(process.cwd(), "extractores", "reps");
+      const customArchivosDir = getCustomArchivosDir("reps");
+      const metaDir = getCustomMetaDir("reps") || path.join(basePath, "REPS");
       const isCheck = action === "check";
       const cliArgs = isCheck
         ? ["main.py", "--verificar", "--fuentes-base", basePath]
         : ["main.py", "--fuentes-base", basePath];
+      if (customArchivosDir) {
+        cliArgs.push("--archivos-dir", customArchivosDir, "--meta-dir", metaDir);
+      }
 
       let stdout = "";
       let stderr = "";
@@ -388,7 +415,7 @@ export async function POST(request: NextRequest) {
         hadError = true;
       }
 
-      const preview = isCheck ? readPendingFromEstadoJson(basePath, "REPS") : null;
+      const preview = isCheck ? readPendingFromEstadoJson(basePath, "REPS", customArchivosDir, metaDir) : null;
 
       return NextResponse.json({
         status: hadError ? "warning" : "success",
@@ -414,10 +441,15 @@ export async function POST(request: NextRequest) {
     // Flujo TerriData (DNP) usando extractores/terridata/main.py
     if (isTerridata) {
       const tdDir = path.join(process.cwd(), "extractores", "terridata");
+      const customArchivosDir = getCustomArchivosDir("terridata");
+      const metaDir = getCustomMetaDir("terridata") || path.join(basePath, "TerriData");
       const isCheck = action === "check";
       const cliArgs = isCheck
         ? ["main.py", "--verificar", "--fuentes-base", basePath]
         : ["main.py", "--fuentes-base", basePath];
+      if (customArchivosDir) {
+        cliArgs.push("--archivos-dir", customArchivosDir, "--meta-dir", metaDir);
+      }
 
       let stdout = "";
       let stderr = "";
@@ -436,7 +468,7 @@ export async function POST(request: NextRequest) {
         hadError = true;
       }
 
-      const preview = isCheck ? readPendingFromEstadoJson(basePath, "TerriData") : null;
+      const preview = isCheck ? readPendingFromEstadoJson(basePath, "TerriData", customArchivosDir, metaDir) : null;
 
       return NextResponse.json({
         status: hadError ? "warning" : "success",
@@ -466,12 +498,23 @@ export async function POST(request: NextRequest) {
       const pythonBin = fs.existsSync(venvPython) ? venvPython : "python";
       const isCheck = action === "check" || (isCheckAllDatosAbiertos && action !== "sync");
 
+      const customArchivosDir = !isCheckAllDatosAbiertos ? getCustomArchivosDir(normalizedId) : undefined;
+      const customMetaDir = !isCheckAllDatosAbiertos ? getCustomMetaDir(normalizedId) : undefined;
+
       const cliArgs = ["-m", "app.cli", "--cadit-sync", "--fuentes-base", basePath];
       if (isCheckAllDatosAbiertos) {
-        cliArgs.push("--all");
+        cliArgs.push(
+          "--all",
+          "--landing-base",
+          getLandingBasePath(),
+          "--trazabilidad-base",
+          getTrazabilidadBasePath()
+        );
         if (isCheck) cliArgs.push("--check-only");
       } else {
         cliArgs.push("--source", catalogKey);
+        if (customArchivosDir) cliArgs.push("--archivos-dir", customArchivosDir);
+        if (customMetaDir) cliArgs.push("--meta-dir", customMetaDir);
         if (isCheck) cliArgs.push("--check-only");
       }
 
@@ -494,7 +537,7 @@ export async function POST(request: NextRequest) {
 
       const folderName = SOURCE_FOLDER_MAP[normalizedId];
       const preview = !isCheckAllDatosAbiertos && isCheck && folderName
-        ? readPendingFromEstadoJson(basePath, folderName)
+        ? readPendingFromEstadoJson(basePath, folderName, customArchivosDir, customMetaDir)
         : null;
 
       return NextResponse.json({
