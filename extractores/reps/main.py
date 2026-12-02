@@ -113,7 +113,7 @@ def _escribir_leeme(fuente_dir: Path, resultados: list[dict], duracion: float) -
         f"Consultado por: {usuario} (DSA Automatizado)\n"
         f"Fecha: {fecha_col}\n\n"
         f"Observación:\n"
-        f"- Actualización diaria automática de 7 módulos REPS en {duracion}s\n"
+        f"- Actualización diaria automática de 6 módulos CSV REPS en {duracion}s\n"
         + "\n".join(obs_lines)
         + "\n"
     )
@@ -153,7 +153,11 @@ def main() -> int:
     proxima = ahora + timedelta(days=1)
     manifest_etl = fuente_dir / "ETL" / "manifest_reps.json"
 
-    # Si quedó un manifest_reps.json previo dentro de Archivos/, moverlo/limpiarlo
+    # Si quedó un manifest_reps.json o Lista_Prestadores_sedes_Acreditados.xls previo en Archivos/, limpiarlo
+    legacy_xls = archivos_dir / "Lista_Prestadores_sedes_Acreditados.xls"
+    if legacy_xls.exists():
+        legacy_xls.unlink()
+
     legacy_manifest = archivos_dir / "manifest_reps.json"
     if legacy_manifest.exists():
         manifest_etl.parent.mkdir(parents=True, exist_ok=True)

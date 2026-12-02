@@ -45,12 +45,9 @@ MODULES = {
                 "MEDIDAS DE SEGURIDAD", "MedidasSeguridad.csv", "Medidas de seguridad"),
     "sanciones": ("_ctl0:ContentPlaceHolder1:btn_sanciones_reps",
                   "SANCIONES", "Sanciones.csv", "Sanciones"),
-    "acreditados": ("_ctl0:ContentPlaceHolder1:btn_prestadores_acreditados",
-                    "Prestadores acreditados en salud",
-                    "Lista_Prestadores_sedes_Acreditados.xls", "Prestadores acreditados"),
 }
 ORDER = ["prestadores", "sedes", "servicios", "capacidad",
-         "medidas", "sanciones", "acreditados"]
+         "medidas", "sanciones"]
 
 # Columnas minimas de referencia por modulo CSV (corte 01/12/2026)
 EXPECTED_COLS = {

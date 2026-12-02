@@ -85,20 +85,6 @@ class TestValidation(unittest.TestCase):
             with self.assertRaises(R.ValidationError):
                 R.summarize_and_validate("prestadores", p, {})
 
-    def test_xls_html_validation(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            p = os.path.join(tmp, "Lista_Prestadores_sedes_Acreditados.xls")
-            with open(p, "wb") as f:
-                f.write(b"<html><table><tr><td>OK</td></tr></table></html>")
-            info = R.summarize_and_validate("acreditados", p, {})
-            self.assertGreater(info["bytes"], 0)
-
-            bad = os.path.join(tmp, "bad.xls")
-            with open(bad, "wb") as f:
-                f.write(b"not html")
-            with self.assertRaises(R.ValidationError):
-                R.summarize_and_validate("acreditados", bad, {})
-
 
 class FakeSession:
     def __init__(self):
@@ -113,9 +99,22 @@ class FakeSession:
         if self.calls == 1:
             return b"", {"Content-Type": "text/html"}, "https://host/work.aspx"
         return (
-            b"<html><table><tr><td>Acreditado</td></tr></table></html>",
-            {"Content-Type": "application/vnd.ms-excel"},
-            "https://host/acreditados.xls",
+            b'<input type="hidden" name="__VIEWSTATE" value="v1">',
+            {"Content-Type": "text/html"},
+            "https://host/prestadores.aspx",
+        )
+
+    def request(self, url, data=None, referer=None, stream_to=None):
+        if stream_to:
+            cols = ";".join([f"C{i}" for i in range(35)] + ["fecha_corte_REPS"])
+            row = ";".join([f"V{i}" for i in range(35)] + ["02/12/2026"])
+            with open(stream_to, "wb") as f:
+                f.write((cols + "\r" + row + "\r").encode("iso-8859-15"))
+            return len(cols + row) + 2, {"Content-Type": "application/vnd.ms-notepad"}, url
+        return (
+            b'(1) registros encontrados <input type="hidden" name="__VIEWSTATE" value="v2">',
+            {"Content-Type": "text/html"},
+            url,
         )
 
 
@@ -123,7 +122,7 @@ class TestSessionRetryAndStaging(unittest.TestCase):
     def test_relogin_on_session_expired(self):
         sess = FakeSession()
         with tempfile.TemporaryDirectory() as tmp:
-            info = R.download(sess, "acreditados", tmp, overwrite=True)
+            info = R.download(sess, "prestadores", tmp, overwrite=True)
             self.assertEqual(sess.logins, 1)
             self.assertEqual(sess.calls, 2)
             self.assertTrue(os.path.exists(os.path.join(tmp, info["archivo"])))
