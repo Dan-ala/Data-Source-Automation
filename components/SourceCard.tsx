@@ -30,16 +30,21 @@ interface SourceCardProps {
 }
 
 const CATEGORY_TAG_STYLES: Record<string, string> = {
+  "Frente Educación": "bg-blue-50 text-blue-700 border-blue-200",
   "Blue": "bg-blue-50 text-blue-700 border-blue-200",
   "Educación": "bg-blue-50 text-blue-700 border-blue-200",
+  "Frente Territorio": "bg-pink-50 text-pink-700 border-pink-200",
   "Pink": "bg-pink-50 text-pink-700 border-pink-200",
   "Rosado": "bg-pink-50 text-pink-700 border-pink-200",
+  "Frente Innovación": "bg-emerald-50 text-emerald-700 border-emerald-200",
   "Green": "bg-emerald-50 text-emerald-700 border-emerald-200",
   "Verde": "bg-emerald-50 text-emerald-700 border-emerald-200",
   "Red": "bg-rose-50 text-rose-700 border-rose-200",
   "Rojo": "bg-rose-50 text-rose-700 border-rose-200",
+  "Frente Empleo": "bg-orange-50 text-orange-700 border-orange-200",
   "Orange": "bg-orange-50 text-orange-700 border-orange-200",
   "Naranja": "bg-orange-50 text-orange-700 border-orange-200",
+  "Frente Servicios": "bg-sky-50 text-sky-700 border-sky-200",
   "Sky Blue": "bg-sky-50 text-sky-700 border-sky-200",
   "Celeste": "bg-sky-50 text-sky-700 border-sky-200",
 };
