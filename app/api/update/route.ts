@@ -31,6 +31,8 @@ const DATOS_ABIERTOS_MAP: Record<string, string> = {
 const SOURCE_FOLDER_MAP: Record<string, string> = {
   ole: "OLE",
   convocatorias: "CONVOCATORIAS",
+  reps: "REPS",
+  terridata: "TerriData",
   sineb: "SINEB",
   patentes_sic: "PATENTES_SIC",
   icetex: "ICETEX",
@@ -101,7 +103,7 @@ async function runPostSyncDocGenerators(basePath: string, folderName: string): P
           `DICCIONARIO_DATOS_${tag}.md`,
           "--muestras",
         ],
-        { cwd: process.cwd(), timeout: 120000 }
+        { cwd: process.cwd(), timeout: 300000 }
       );
       if (res.stdout) logs.push(res.stdout.trim());
     } catch (err: any) {
@@ -211,6 +213,10 @@ function readPendingFromEstadoJson(basePath: string, folderName: string) {
           ? "datos.gov.co (Socrata)"
           : raw?.extractor === "convocatorias_minciencias"
           ? "Minciencias · minciencias.gov.co/convocatorias/todas"
+          : raw?.extractor === "reps_minsalud"
+          ? "REPS · MinSalud (Registro Actual)"
+          : raw?.extractor === "terridata_dnp"
+          ? "TerriData · DNP (Descarga completa TXT)"
           : "OLE · Mineducación (O3 Web)",
     };
   } catch {
@@ -237,9 +243,22 @@ export async function POST(request: NextRequest) {
     const normalizedId = String(sourceId || "").toLowerCase();
     const isOle = normalizedId === "ole" || label.toLowerCase().includes("ole");
     const isConvocatorias = normalizedId === "convocatorias";
+    const isReps = normalizedId === "reps";
+    const isTerridata = normalizedId === "terridata";
     const isCheckAllDatosAbiertos = normalizedId === "datos_abiertos_all" || sourceName === "DATOS_ABIERTOS_ALL";
     const catalogKey = DATOS_ABIERTOS_MAP[normalizedId];
     const basePath = getFuentesBasePath();
+
+    // Fase 2 (asíncrona desde UI): Generar Descripción General y Diccionario de Datos
+    if (action === "docs") {
+      const folderName = SOURCE_FOLDER_MAP[normalizedId] || label;
+      const docsOutput = await runPostSyncDocGenerators(basePath, folderName);
+      return NextResponse.json({
+        status: "success",
+        message: `Descripción General y Diccionario de ${label} actualizados.`,
+        output: docsOutput,
+      });
+    }
 
     // Flujo OLE en background usando su CLI existente (extractores/ole/main.py)
     if (isOle) {
@@ -271,15 +290,15 @@ export async function POST(request: NextRequest) {
       }
 
       const preview = isCheck ? readPendingFromEstadoJson(basePath, "OLE") : null;
-      const docsOutput = !isCheck && !hadError ? await runPostSyncDocGenerators(basePath, "OLE") : "";
 
       return NextResponse.json({
         status: hadError ? "warning" : "success",
         message: isCheck
           ? "Verificación de OLE completada."
           : "Sincronización de OLE completada.",
-        output: [stdout || stderr, docsOutput].filter(Boolean).join("\n"),
+        output: stdout || stderr,
         hadError,
+        docsPending: !isCheck && !hadError,
         requiresConfirmation: isCheck && preview ? preview.hasPendingUpdates : false,
         checkSummary: preview,
         fecha: new Date().toLocaleString("es-CO", {
@@ -322,15 +341,111 @@ export async function POST(request: NextRequest) {
       }
 
       const preview = isCheck ? readPendingFromEstadoJson(basePath, "CONVOCATORIAS") : null;
-      const docsOutput = !isCheck && !hadError ? await runPostSyncDocGenerators(basePath, "CONVOCATORIAS") : "";
 
       return NextResponse.json({
         status: hadError ? "warning" : "success",
         message: isCheck
           ? "Verificación de CONVOCATORIAS completada."
           : "Sincronización de CONVOCATORIAS completada.",
-        output: [stdout || stderr, docsOutput].filter(Boolean).join("\n"),
+        output: stdout || stderr,
         hadError,
+        docsPending: !isCheck && !hadError,
+        requiresConfirmation: isCheck && preview ? preview.hasPendingUpdates : false,
+        checkSummary: preview,
+        fecha: new Date().toLocaleString("es-CO", {
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+        }),
+      });
+    }
+
+    // Flujo REPS (MinSalud) usando extractores/reps/main.py (librería estándar, 7 archivos diarios)
+    if (isReps) {
+      const repsDir = path.join(process.cwd(), "extractores", "reps");
+      const isCheck = action === "check";
+      const cliArgs = isCheck
+        ? ["main.py", "--verificar", "--fuentes-base", basePath]
+        : ["main.py", "--fuentes-base", basePath];
+
+      let stdout = "";
+      let stderr = "";
+      let hadError = false;
+
+      try {
+        const res = await execFileAsync("python", cliArgs, {
+          cwd: repsDir,
+          timeout: isCheck ? 180000 : 600000,
+        });
+        stdout = res.stdout;
+        stderr = res.stderr;
+      } catch (err: any) {
+        stdout = err.stdout || "";
+        stderr = err.stderr || err.message || "";
+        hadError = true;
+      }
+
+      const preview = isCheck ? readPendingFromEstadoJson(basePath, "REPS") : null;
+
+      return NextResponse.json({
+        status: hadError ? "warning" : "success",
+        message: isCheck
+          ? "Verificación de REPS completada."
+          : "Sincronización de REPS completada.",
+        output: stdout || stderr,
+        hadError,
+        docsPending: !isCheck && !hadError,
+        requiresConfirmation: isCheck && preview ? preview.hasPendingUpdates : false,
+        checkSummary: preview,
+        fecha: new Date().toLocaleString("es-CO", {
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+        }),
+      });
+    }
+
+    // Flujo TerriData (DNP) usando extractores/terridata/main.py
+    if (isTerridata) {
+      const tdDir = path.join(process.cwd(), "extractores", "terridata");
+      const isCheck = action === "check";
+      const cliArgs = isCheck
+        ? ["main.py", "--verificar", "--fuentes-base", basePath]
+        : ["main.py", "--fuentes-base", basePath];
+
+      let stdout = "";
+      let stderr = "";
+      let hadError = false;
+
+      try {
+        const res = await execFileAsync("python", cliArgs, {
+          cwd: tdDir,
+          timeout: isCheck ? 60000 : 600000,
+        });
+        stdout = res.stdout;
+        stderr = res.stderr;
+      } catch (err: any) {
+        stdout = err.stdout || "";
+        stderr = err.stderr || err.message || "";
+        hadError = true;
+      }
+
+      const preview = isCheck ? readPendingFromEstadoJson(basePath, "TerriData") : null;
+
+      return NextResponse.json({
+        status: hadError ? "warning" : "success",
+        message: isCheck
+          ? "Verificación de TerriData completada."
+          : "Sincronización de TerriData completada.",
+        output: stdout || stderr,
+        hadError,
+        docsPending: !isCheck && !hadError,
         requiresConfirmation: isCheck && preview ? preview.hasPendingUpdates : false,
         checkSummary: preview,
         fecha: new Date().toLocaleString("es-CO", {
@@ -381,10 +496,6 @@ export async function POST(request: NextRequest) {
       const preview = !isCheckAllDatosAbiertos && isCheck && folderName
         ? readPendingFromEstadoJson(basePath, folderName)
         : null;
-      const docsOutput =
-        !isCheckAllDatosAbiertos && !isCheck && !hadError && folderName
-          ? await runPostSyncDocGenerators(basePath, folderName)
-          : "";
 
       return NextResponse.json({
         status: hadError ? "warning" : "success",
@@ -393,8 +504,9 @@ export async function POST(request: NextRequest) {
           : isCheck
             ? `Verificación de ${label} completada.`
             : `Sincronización de ${label} completada.`,
-        output: [stdout || stderr, docsOutput].filter(Boolean).join("\n"),
+        output: stdout || stderr,
         hadError,
+        docsPending: !isCheckAllDatosAbiertos && !isCheck && !hadError && Boolean(folderName),
         requiresConfirmation: isCheck && preview ? preview.hasPendingUpdates : false,
         checkSummary: preview,
         fecha: new Date().toLocaleString("es-CO", {

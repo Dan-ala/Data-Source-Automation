@@ -247,7 +247,7 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
                   
                   // Párrafos
                   p: ({ node, ...props }) => (
-                    <p className="text-xs sm:text-sm text-slate-700 leading-relaxed mb-3.5" {...props} />
+                    <p className="text-xs sm:text-sm text-slate-900 leading-relaxed mb-3.5" {...props} />
                   ),
 
                   // Separadores
@@ -274,31 +274,28 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
                     <tr className="hover:bg-blue-50/50 transition-colors even:bg-slate-50/50" {...props} />
                   ),
                   td: ({ node, ...props }) => (
-                    <td className="p-3 text-slate-700 align-top leading-normal text-xs" {...props} />
+                    <td className="p-3 text-slate-900 align-top leading-normal text-xs" {...props} />
                   ),
 
-                  // Código y bloques
-                  code: ({ node, inline, className, children, ...props }: any) => {
-                    if (inline) {
-                      return (
-                        <code className="font-mono text-[11px] bg-slate-100 text-cadit-blue font-bold px-1.5 py-0.5 rounded border border-slate-200" {...props}>
-                          {children}
-                        </code>
-                      );
-                    }
-                    return (
-                      <code className="font-mono text-xs text-slate-100 block" {...props}>
-                        {children}
-                      </code>
-                    );
-                  },
+                  // Código y bloques (react-markdown v10 ya no pasa prop `inline`)
+                  code: ({ node, className, children, ...props }: any) => (
+                    <code
+                      className={`font-mono text-[11px] bg-slate-100 text-slate-900 font-semibold px-1.5 py-0.5 rounded border border-slate-200 ${className || ""}`}
+                      {...props}
+                    >
+                      {children}
+                    </code>
+                  ),
                   pre: ({ node, ...props }) => (
-                    <pre className="bg-cadit-navy text-slate-100 p-4 rounded-xl my-4 shadow-inner overflow-x-auto border border-slate-800 font-mono text-xs leading-relaxed" {...props} />
+                    <pre
+                      className="bg-cadit-navy text-slate-100 p-4 rounded-xl my-4 shadow-inner overflow-x-auto border border-slate-800 font-mono text-xs leading-relaxed [&>code]:bg-transparent [&>code]:text-slate-100 [&>code]:border-0 [&>code]:p-0 [&>code]:font-normal [&>code]:block"
+                      {...props}
+                    />
                   ),
 
                   // Citas / Callouts
                   blockquote: ({ node, ...props }) => (
-                    <blockquote className="border-l-4 border-cadit-blue bg-blue-50/60 p-3.5 rounded-r-lg text-slate-700 italic my-4 text-xs" {...props} />
+                    <blockquote className="border-l-4 border-cadit-blue bg-blue-50/60 p-3.5 rounded-r-lg text-slate-900 italic my-4 text-xs" {...props} />
                   ),
 
                   // Enlaces
@@ -313,10 +310,10 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
 
                   // Listas
                   ul: ({ node, ...props }) => (
-                    <ul className="list-disc list-inside space-y-1.5 my-3 text-xs sm:text-sm text-slate-700 pl-2" {...props} />
+                    <ul className="list-disc list-inside space-y-1.5 my-3 text-xs sm:text-sm text-slate-900 pl-2" {...props} />
                   ),
                   ol: ({ node, ...props }) => (
-                    <ol className="list-decimal list-inside space-y-1.5 my-3 text-xs sm:text-sm text-slate-700 pl-2" {...props} />
+                    <ol className="list-decimal list-inside space-y-1.5 my-3 text-xs sm:text-sm text-slate-900 pl-2" {...props} />
                   ),
                   li: ({ node, ...props }) => (
                     <li className="leading-relaxed" {...props} />

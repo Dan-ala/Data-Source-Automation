@@ -96,7 +96,7 @@ const CATEGORY_CONFIG: CategoryMeta[] = [
     badgeBorder: "border-orange-200",
     dotColor: "bg-orange-500",
     accentBg: "bg-orange-500/5",
-    description: "Servicio Público de Empleo, SIMO CNSC y Google Trends.",
+    description: "Servicio Público de Empleo y SIMO CNSC.",
   },
   {
     key: "Sky Blue",
@@ -498,20 +498,21 @@ const FALLBACK_SOURCES: DataSource[] = [
     filesCount: 2,
     subPath: "SIMO",
   },
-  {
-    id: "google_trends",
-    name: "GOOGLE TRENDS",
-    fullName: "Google Trends - Análisis de Tendencias de Búsqueda Vocacional",
-    category: "Orange",
-    categoryColor: "border-orange-500",
-    status: "Al día",
-    lastUpdated: "2026-10-28 12:00",
-    periodicity: "Monitoreo Continuo",
-    description: "Índices de interés de búsqueda y demanda digital de programas académicos, carreras universitarias y habilidades.",
-    recordsCount: 350000,
-    filesCount: 1,
-    subPath: "Google Trends",
-  },
+  // Oculta temporalmente por solicitud del equipo
+  // {
+  //   id: "google_trends",
+  //   name: "GOOGLE TRENDS",
+  //   fullName: "Google Trends - Análisis de Tendencias de Búsqueda Vocacional",
+  //   category: "Orange",
+  //   categoryColor: "border-orange-500",
+  //   status: "Al día",
+  //   lastUpdated: "2026-10-28 12:00",
+  //   periodicity: "Monitoreo Continuo",
+  //   description: "Índices de interés de búsqueda y demanda digital de programas académicos, carreras universitarias y habilidades.",
+  //   recordsCount: 350000,
+  //   filesCount: 1,
+  //   subPath: "Google Trends",
+  // },
 
   // ==========================================
   // 6. Sky Blue (2 fuentes)
@@ -558,7 +559,7 @@ export default function DashboardPage() {
   const [categoryFilter, setCategoryFilter] = useState<string>("Blue");
   
   // Estado para la notificación flotante
-  const [toast, setToast] = useState<{ message: string; type: "success" | "error" } | null>(null);
+  const [toast, setToast] = useState<{ message: string; type: "success" | "info" | "error" } | null>(null);
 
   // Estado para el modal de visualización de LEEME / Descripción General / Diccionario
   const [modalConfig, setModalConfig] = useState<{
@@ -676,16 +677,53 @@ export default function DashboardPage() {
 
       if (response.ok && (data.status === "success" || data.status === "warning")) {
         setConfirmCompleted(true);
-        await new Promise((resolve) => setTimeout(resolve, 750));
+        await new Promise((resolve) => setTimeout(resolve, 650));
         setSyncConfirmData(null);
         setConfirmCompleted(false);
-        setToast({
-          message:
-            data.status === "warning"
-              ? `${source.name} finalizó con alertas/fallos. Revisa la sección de Fallos.`
-              : `¡${source.name} descargado y actualizado! Estado y LEEME al día.`,
-          type: data.status === "warning" ? "error" : "success",
-        });
+
+        if (data.docsPending && data.status === "success") {
+          setToast({
+            message: `${source.name} descargado. Generando Descripción General y Diccionario de Datos en segundo plano...`,
+            type: "info",
+          });
+
+          // Fase 2 en segundo plano: generar Descripción General y Diccionario
+          fetch("/api/update", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              sourceId: source.id,
+              sourceName: source.name,
+              action: "docs",
+            }),
+          })
+            .then(async (docsRes) => {
+              await fetchSources();
+              setToast({
+                message: docsRes.ok
+                  ? `¡${source.name} todo al día! Descripción General y Diccionario de Datos actualizados.`
+                  : `${source.name} descargado, pero hubo una alerta al generar la documentación.`,
+                type: docsRes.ok ? "success" : "error",
+              });
+              setTimeout(() => setToast(null), 5000);
+            })
+            .catch(() => {
+              setToast({
+                message: `${source.name} descargado, pero falló la generación automática de documentación.`,
+                type: "error",
+              });
+              setTimeout(() => setToast(null), 5000);
+            });
+        } else {
+          setToast({
+            message:
+              data.status === "warning"
+                ? `${source.name} finalizó con alertas/fallos. Revisa la sección de Fallos.`
+                : `¡${source.name} descargado y actualizado! Estado y LEEME al día.`,
+            type: data.status === "warning" ? "error" : "success",
+          });
+          setTimeout(() => setToast(null), 4500);
+        }
       } else {
         setSyncConfirmData(null);
         throw new Error(data.message || "Error en la descarga");
@@ -697,9 +735,9 @@ export default function DashboardPage() {
         message: `Error al descargar ${source.name}: ${error.message || "Error de conexión"}`,
         type: "error",
       });
+      setTimeout(() => setToast(null), 4500);
     } finally {
       setConfirmDownloading(false);
-      setTimeout(() => setToast(null), 4500);
     }
   };
 
@@ -785,11 +823,15 @@ export default function DashboardPage() {
             className={`px-5 py-3.5 rounded-xl shadow-xl border flex items-center gap-3 text-sm font-medium ${
               toast.type === "success"
                 ? "bg-cadit-navy text-white border-emerald-500/50"
+                : toast.type === "info"
+                ? "bg-cadit-blue text-white border-cadit-yellow/60"
                 : "bg-red-900 text-white border-red-500"
             }`}
           >
             {toast.type === "success" ? (
               <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+            ) : toast.type === "info" ? (
+              <Loader2 className="w-5 h-5 text-cadit-yellow animate-spin shrink-0" />
             ) : (
               <AlertTriangle className="w-5 h-5 text-cadit-yellow shrink-0" />
             )}

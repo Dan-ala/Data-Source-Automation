@@ -320,17 +320,18 @@ const TARGET_SOURCES = [
     description: "Oferta de empleo público de carrera administrativa, perfiles requeridos por entidades territoriales y requisitos.",
     recordsCount: 31000,
   },
-  {
-    id: "google_trends",
-    folder: "Google Trends",
-    name: "GOOGLE TRENDS",
-    fullName: "Google Trends - Análisis de Tendencias de Búsqueda Vocacional",
-    category: "Orange",
-    categoryColor: "border-orange-500",
-    periodicity: "Monitoreo Continuo",
-    description: "Índices de interés de búsqueda y demanda digital de programas académicos, carreras universitarias y habilidades.",
-    recordsCount: 350000,
-  },
+  // Oculta temporalmente por solicitud del equipo
+  // {
+  //   id: "google_trends",
+  //   folder: "Google Trends",
+  //   name: "GOOGLE TRENDS",
+  //   fullName: "Google Trends - Análisis de Tendencias de Búsqueda Vocacional",
+  //   category: "Orange",
+  //   categoryColor: "border-orange-500",
+  //   periodicity: "Monitoreo Continuo",
+  //   description: "Índices de interés de búsqueda y demanda digital de programas académicos, carreras universitarias y habilidades.",
+  //   recordsCount: 350000,
+  // },
 
   // ==========================================
   // 6. Categoría: Sky Blue (Salud y Turismo)
@@ -342,7 +343,7 @@ const TARGET_SOURCES = [
     fullName: "Registro Especial de Prestadores de Servicios de Salud (Minsalud)",
     category: "Sky Blue",
     categoryColor: "border-sky-400",
-    periodicity: "Corte Mensual",
+    periodicity: "Corte Diario",
     description: "Prestadores de salud habilitados, sedes, capacidad instalada y demanda de talento en ciencias de la salud.",
     recordsCount: 78000,
   },
