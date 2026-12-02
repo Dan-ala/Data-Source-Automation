@@ -1,76 +1,69 @@
-# Data Sources Automation (DSA) — CADIT UNIMINUTO 📊
+# Data Sources Automation (DSA) — CADIT UNIMINUTO
 
-Plataforma oficial para el monitoreo, catalogación de metadatos, visualización de diccionarios técnicos y automatización de fuentes de datos de la **Unidad CADIT** (*Conocimiento, Analítica, Datos, IA y Transformación Digital*) perteneciente a la **Vicerrectoría Académica (VAC)** y la **Oficina de Estudios y Diseños Estratégicos (OEDE)** de **UNIMINUTO**.
+Plataforma oficial de monitoreo, trazabilidad documental y descarga automatizada de fuentes externas de información de la **Unidad CADIT** (*Conocimiento, Analítica, Datos, IA y Transformación Digital*) perteneciente a la **Vicerrectoría Académica (VAC)** y la **Oficina de Estudios y Diseños Estratégicos (OEDE)** de **UNIMINUTO**.
 
-> 💡 **Para consultar el desglose completo de directorios, archivos, componentes y fuentes:**  
-> Revisa el documento [CONTEXTO_PROYECTO.md](./CONTEXTO_PROYECTO.md) en la raíz del repositorio.
-
----
-
-## 🏛️ Identidad de Marca CADIT UNIMINUTO
-- **Símbolo:** Búho en Pixel Art posado sobre la franja amarilla institucional.
-- **Tipografía:** `IBM Plex Sans` (Google Fonts).
-- **Paleta de Colores:**
-  - **Azul CADIT (`#004A93`):** Encabezados, botones primarios y categoría Educación.
-  - **Amarillo UNIMINUTO (`#FFD300`):** Franja inferior de acento, alertas de actualización y badges.
-  - **Azul Marino (`#212844`):** Textos principales, contornos y botones de contraste.
-  - **Fondo Niebla (`#F3F6FB`):** Superficie de trabajo descansada para análisis de datos.
+> **Documentación técnica:**
+> - Arquitectura y flujo de datos: [docs/flujo_de_datos_y_arquitectura.md](./docs/flujo_de_datos_y_arquitectura.md)
+> - Manual técnico y de usuario: [MANUAL_TECNICO_Y_USUARIO.md](./MANUAL_TECNICO_Y_USUARIO.md)
+> - Contexto histórico del proyecto: [CONTEXTO_PROYECTO.md](./CONTEXTO_PROYECTO.md)
 
 ---
 
-## 🗂️ Modelo de Ingesta (Directo y Solo Lectura)
-La plataforma se conecta dinámicamente al repositorio institucional según el entorno de trabajo:
-- **PC Universidad (CADIT):** `C:\Users\daniel.alarcon.f\uniminuto.edu\G- Storage OEDE - VAC - FUENTES_T`
-- **Laptop Personal:** `C:\Users\danie\uniminuto.edu\G- Storage OEDE - VAC - FUENTES_T`
-- **Ruta personalizada (Opcional):** configurable en `.env.local` mediante la variable `EXTERNAL_FUENTES_PATH`.
+## Arquitectura Dual: Datos Puros + Trazabilidad
 
-- **Detección automática:** El sistema detecta en cuál de los dos equipos se está ejecutando y enlaza el directorio sin requerir ajustes manuales.
-- **Sin duplicación:** Ningún archivo de datos masivo se descarga o copia localmente.
-- **Lectura en tiempo real:** Las rutas API analizan metadatos, mtimes y documentos Markdown (`LEEME`, `Diccionarios`) al vuelo.
+El sistema separa estrictamente los datos crudos de su metadata operativa en dos repositorios espejo organizados por `<frente>/<fuente>/<subfuente>`:
 
----
-
-## 🎨 Las 6 Categorías Oficiales y sus 36 Fuentes
-
-| Categoría | Color | Descripción | Fuentes Incluidas |
-| :--- | :--- | :--- | :--- |
-| 🔵 **Educación** | `border-blue-600` | Sistema universitario, calidad, deserción y evaluaciones | ICETEX, OLE, SINEB, SNIES, SPADIES, CNA - Acreditación, ICFES (Saber Pro, Saber 11, Saber TyT, Pre Saber, Saber 3° 5° 9°), SENA, MINCIENCIAS, Educación Superior Latam |
-| 🌸 **Rosado** | `border-pink-500` | Demografía, competitividad, empresas e impuestos | DANE (GEIH, Censo, PIB, Pobreza), DIAN, IDC, IDIC, RUES, Estadísticas Vitales, GeoportalDANE, INEGI México |
-| 🟢 **Verde** | `border-emerald-500` | Inversión regional, contratación estatal y TIC | SGR (Regalías), SECOP, MINTIC, PATENTES_SIC |
-| 🔴 **Rojo** | `border-rose-500` | Planeación territorial e instrumentos de desarrollo | TerriData, Planes de Desarrollo |
-| 🟠 **Naranja** | `border-orange-500` | Empleabilidad, convocatorias públicas y tendencias | Servicio Público de Empleo, SIMO (CNSC), Google Trends |
-| 💧 **Celeste** | `border-sky-400` | Salud pública y dinamismo turístico | REPS (Minsalud), Registro Nacional de Turismo |
+- **Landing Zone (Datos Puros):** `G- Storage OEDE - VAC - LANDING_BASE_EXTERNA`  
+  Almacena **únicamente** los archivos de datos descargados (`.csv`, `.parquet`, `.xls`, `.zip`, `.pdf`), listos para consumo de pipelines y BI.
+- **Trazabilidad (`TRAZABILIDAD_DSA`):** `G- Storage OEDE - VAC - TRAZABILIDAD_DSA`  
+  Almacena `ETL/` (`estado.json`, `ejecuciones.jsonl`, manifiestos), `Guia/` (`LEEME.txt`, `DESCRIPCION_GENERAL_*.md`) y `Diccionarios/` (`DICCIONARIO_DATOS_*.md`).
+- **Detección multi-entorno (`lib/config.ts`):** resuelve automáticamente las rutas en PC institucional y laptop, con soporte opcional en `.env.local` para `EXTERNAL_LANDING_PATH`, `EXTERNAL_TRAZABILIDAD_PATH` y `EXTERNAL_FUENTES_PATH`.
 
 ---
 
-## ⚙️ Estructura Homologada por Fuente (5 Pasos)
-Cada fuente en el almacenamiento OEDE está normalizada con:
-1. `Archivos/` — Descargas brutas inmutables (CSV, XLSX, PDF, APIs).
-2. `ETL/` — Scripts de transformación, reglas de homologación y bitácoras de auditoría.
-3. `Diccionarios/` — Diccionario de datos en Markdown (`DICCIONARIO_*.md`).
-4. `Guia/` — Instrucciones de control `LEEME.txt` y fichas ejecutivas `DESCRIPCION_GENERAL_*.md`.
-5. `Procesados/` — Datasets limpios listos para ingesta analítica en Power BI.
+## Los 5 Frentes Oficiales (27 Fuentes Activas)
+
+| Frente | Color | Fuentes Incluidas |
+| :--- | :--- | :--- |
+| **Frente Educación** | `border-blue-600` | `SINEB`, `SPADIES`, `SNIES`, `ICETEX`, `ICFES` *(5 pruebas)*, `SENA`, `EDUCACIÓN SUPERIOR LATAM`, `OLE` |
+| **Frente Territorio** | `border-pink-500` | `IDIC`, `IDC`, `RUES`, `DANE` *(6 sub-fuentes)*, `DIAN`, `ESTADÍSTICAS VITALES`, `GEOPORTAL DANE`, `TERRIDATA - DNP`, `PLANES DE DESARROLLO` |
+| **Frente Innovación** | `border-emerald-500` | `SECOP`, `MINTIC`, `PATENTES - SIC`, `SGR`, `MINCIENCIAS`, `CONVOCATORIAS` |
+| **Frente Empleo** | `border-orange-500` | `SERVICIO PÚBLICO DE EMPLEO`, `SIMO - CNSC` |
+| **Frente Servicios** | `border-sky-400` | `REPS - SALUD`, `REGISTRO NACIONAL DE TURISMO` |
 
 ---
 
-## 🚀 Inicio Rápido
+## Extractores y Flujo Automatizado (`check → confirm → sync → docs`)
+
+1. **Pre-verificación (`check`):** consulta disponibilidad de cortes sin descargar archivos.
+2. **Confirmación (`SyncConfirmModal`):** muestra origen, corte actual vs. nuevo corte y solicita confirmación explícita.
+3. **Descarga atómica (`sync`):** descarga en staging temporal, valida esquema/integridad, mueve los datos puros a `LANDING_BASE_EXTERNA` y actualiza `ETL/estado.json`, `ETL/ejecuciones.jsonl` y `Guia/LEEME.txt` en `TRAZABILIDAD_DSA`.
+4. **Documentación en 2.º plano (`docs`):** ejecuta [scripts/descripcion_general.py](./scripts/descripcion_general.py) y [scripts/generar_diccionario.py](./scripts/generar_diccionario.py) para actualizar `DESCRIPCION_GENERAL_*.md` y `DICCIONARIO_DATOS_*.md`.
+
+### Extractores activos
+- **Datos Abiertos (`datos_abiertos_downloader/`):** `SINEB`, `ICETEX`, `SENA`, `RUES`, `MINTIC`, `PATENTES_SIC`, `TURISMO` (Socrata API + DuckDB Parquet ZSTD).
+- **OLE (`extractores/ole/`):** cubos OLAP de movilidad laboral y salarios (Playwright).
+- **CONVOCATORIAS (`extractores/convocatorias/`):** portal Minciencias.
+- **REPS (`extractores/reps/`):** 7 módulos diarios de MinSalud (librería estándar HTTP/WebForms con streaming).
+- **TerriData (`extractores/terridata/`):** descarga completa TXT ZIP del DNP vía `curl.exe` + validación ZIP.
+
+---
+
+## Inicio Rápido
 
 ### Prerrequisitos
-- **Node.js:** v18.17+ o v20+ / v22+
-- **NPM:** 9+
+- **Node.js:** v18.17+ / v20+ / v22+
+- **Python:** 3.10+ (entornos `.venv` en `datos_abiertos_downloader/backend/` y `extractores/convocatorias/`)
 
-### Ejecución del Frontend
-```bash
-# Instalar dependencias
+### Ejecución del Tablero Web
+```powershell
 npm install
-
-# Iniciar servidor local
 npm run dev
 ```
-Abre tu navegador en: **`http://localhost:3000`**
+Abrir en el navegador: **`http://localhost:3000`** (o en red local con `npx next dev -H 0.0.0.0 -p 3000`).
 
 ---
 
-## 📜 Licencia y Derechos
+## Licencia y Derechos
 © 2026 Corporación Universitaria Minuto de Dios — **UNIMINUTO**.  
 Desarrollado para la **Unidad CADIT** (Vicerrectoría Académica / OEDE).
