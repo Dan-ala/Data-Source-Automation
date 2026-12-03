@@ -12,11 +12,15 @@ import getpass
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import time
 import zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "scripts"))
+from zip_cleaner import extraer_y_limpiar_zips  # noqa: E402
 
 TERRIDATA_ZIP_URL = (
     "https://terridata.dnp.gov.co/shared-assets/docs/descargas/txt/dimensiones/TerriData.txt.zip"
@@ -183,21 +187,22 @@ def main() -> int:
                 else f"Disponible ({size_mb} MB)"
             )
 
-            if not zip_destino.exists():
+            data_files = [p for p in archivos_dir.rglob("*") if p.is_file() and not p.name.startswith(".")]
+            if not data_files:
                 estado_prod = "sin_descarga"
                 corte_desc = None
-                nota = f"No existe {OUTPUT_FILENAME} en Archivos/."
+                nota = "No hay archivos descargados en la carpeta de TerriData."
             else:
-                st = zip_destino.stat()
+                latest_file = max(data_files, key=lambda p: p.stat().st_mtime)
+                st = latest_file.stat()
                 local_dt = datetime.fromtimestamp(st.st_mtime, tz=timezone.utc)
                 local_mb = round(st.st_size / (1024 * 1024), 1)
                 corte_desc = f"{local_dt.strftime('%Y-%m-%d')} ({local_mb} MB)"
 
-                mismo_tamano = size_remoto is None or st.st_size == size_remoto
                 vigente_por_fecha = last_mod_dt is None or local_dt >= last_mod_dt
-                if mismo_tamano and vigente_por_fecha:
+                if vigente_por_fecha:
                     estado_prod = "al_dia"
-                    nota = f"Archivo local vigente ({local_mb} MB, coincide con el corte del servidor)."
+                    nota = f"Archivo local vigente ({latest_file.name}, {local_mb} MB)."
                 else:
                     estado_prod = "datos_nuevos"
                     nota = f"Nuevo corte disponible en DNP ({corte_disp})."
@@ -250,14 +255,20 @@ def main() -> int:
                 tmp_path.unlink(missing_ok=True)
 
         duracion = round(time.time() - inicio, 1)
-        size_final = zip_destino.stat().st_size
-        size_mb = round(size_final / (1024 * 1024), 1)
+        size_zip = zip_destino.stat().st_size
+        size_mb = round(size_zip / (1024 * 1024), 1)
+
+        # Extracción en sitio y limpieza del .zip
+        zip_res = extraer_y_limpiar_zips(archivos_dir)
+        if zip_res["errores"]:
+            raise RuntimeError("Error descomprimiendo TerriData.txt.zip: " + "; ".join(zip_res["errores"]))
+
         corte = (
             f"{last_mod_dt.strftime('%Y-%m-%d')} ({size_mb} MB)"
             if last_mod_dt
             else f"{datetime.now().strftime('%Y-%m-%d')} ({size_mb} MB)"
         )
-        nota = f"Descargado {OUTPUT_FILENAME} ({size_mb} MB) en {duracion}s."
+        nota = f"Descargado, extraído y limpiado {OUTPUT_FILENAME} ({zip_res['archivos_extraidos']} archivo(s)) en {duracion}s."
 
         _escribir_estado_json(
             fuente_dir=fuente_dir,
@@ -266,9 +277,9 @@ def main() -> int:
             corte_disponible=corte,
             nota=nota,
         )
-        _escribir_leeme(fuente_dir, corte, size_final, duracion)
-        _registrar_ejecucion(fuente_dir, inicio_dt, "exitoso", nota, size_final)
-        print(f"TerriData descargado en {duracion}s -> {zip_destino} ({size_mb} MB)")
+        _escribir_leeme(fuente_dir, corte, size_zip, duracion)
+        _registrar_ejecucion(fuente_dir, inicio_dt, "exitoso", nota, size_zip)
+        print(f"TerriData descargado y extraído en {duracion}s -> {archivos_dir}")
         return 0
     except Exception as exc:
         _registrar_ejecucion(fuente_dir, inicio_dt, "fallido", str(exc), 0)

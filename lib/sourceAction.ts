@@ -9,7 +9,10 @@ export interface SyncButtonMeta {
 /**
  * Devuelve la etiqueta e ícono del botón de acción según el estado real de la fuente.
  */
-export function getSyncButtonMeta(source: DataSource, isUpdating: boolean): SyncButtonMeta {
+export function getSyncButtonMeta(
+  source: Pick<DataSource, "status" | "filesCount" | "estadoDetalle" | "productos">,
+  isUpdating: boolean
+): SyncButtonMeta {
   if (isUpdating) {
     return { label: "Verificando...", icon: "refresh", spinning: true };
   }

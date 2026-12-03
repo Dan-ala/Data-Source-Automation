@@ -625,23 +625,24 @@ export async function GET() {
       tieneEstadoJson = false;
     }
 
-    // 2. Inspeccionar carpeta principal (existencia, diccionarios, guía, conteo y mtime)
+    // 2. Inspeccionar carpeta principal (trazabilidad) y carpeta de datos en LANDING_BASE_EXTERNA
     const customArchivosDir = getCustomArchivosDir(src.id);
     const meta = await inspectFolderMetadata(targetFolder);
     const hasDiccionario = meta.hasDiccionario;
     const hasLeeme = meta.hasLeeme;
     let filesCount = meta.filesCount;
-    const lastUpdatedFormatted = meta.lastUpdated;
+    let lastUpdatedFormatted = meta.lastUpdated;
     let status: SourceStatus = meta.status;
+
+    const archivosStats = await getArchivosStats(targetFolder, customArchivosDir);
+    if (customArchivosDir) {
+      filesCount = archivosStats.fileCount;
+    }
 
     // 3. Regla 4: Compatibilidad con status actual ("Al día" | "Desactualizado" | "Fallo"):
     // - Si Archivos/ (o Landing Zone) está vacía (ej. descarga eliminada), forzar sin_descarga -> Desactualizado
     // - Si estado.json dice sin_descarga pero ya hay archivos locales con fecha >= corte_disponible, conciliar a al_dia
     if (tieneEstadoJson) {
-      const archivosStats = await getArchivosStats(targetFolder, customArchivosDir);
-      if (customArchivosDir) {
-        filesCount = archivosStats.fileCount;
-      }
       if (!archivosStats.hasFiles && (estadoDetalle === "al_dia" || !estadoDetalle)) {
         estadoDetalle = "sin_descarga";
         if (productos) {
@@ -710,23 +711,61 @@ export async function GET() {
       } else {
         status = "Desactualizado";
       }
+    } else if (customArchivosDir) {
+      if (!archivosStats.hasFiles) {
+        status = "Desactualizado";
+        estadoDetalle = "sin_descarga";
+      } else if (archivosStats.latestMtime) {
+        lastUpdatedFormatted = archivosStats.latestMtime.toLocaleString("es-CO", {
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+        });
+        const daysDiff = (Date.now() - archivosStats.latestMtime.getTime()) / (1000 * 60 * 60 * 24);
+        status = daysDiff > 90 ? "Desactualizado" : "Al día";
+      }
     }
 
-    // 4. Inspeccionar sub-fuentes configuradas (ej. DANE) en modo solo lectura
+    // 4. Inspeccionar sub-fuentes configuradas (ej. DANE / ICFES) en modo solo lectura
     let subSources: SubSourceItem[] | undefined;
     if ("subSourcesConfig" in src && Array.isArray(src.subSourcesConfig)) {
       subSources = await Promise.all(
         src.subSourcesConfig.map(async (sub) => {
           const subFolderPath = getCustomMetaDir(sub.id) || path.join(basePath, src.folder, sub.subFolder);
+          const subArchivosDir = getCustomArchivosDir(sub.id);
           const subMeta = await inspectFolderMetadata(subFolderPath);
+          const subArchivosStats = await getArchivosStats(subFolderPath, subArchivosDir);
+
+          let subStatus: SourceStatus = subMeta.status;
+          let subLastUpdated = subMeta.lastUpdated;
+          const subFilesCount = subArchivosDir ? subArchivosStats.fileCount : subMeta.filesCount;
+
+          if (subArchivosDir) {
+            if (!subArchivosStats.hasFiles) {
+              subStatus = "Desactualizado";
+            } else if (subArchivosStats.latestMtime) {
+              subLastUpdated = subArchivosStats.latestMtime.toLocaleString("es-CO", {
+                year: "numeric",
+                month: "2-digit",
+                day: "2-digit",
+                hour: "2-digit",
+                minute: "2-digit",
+              });
+              const daysDiff = (Date.now() - subArchivosStats.latestMtime.getTime()) / (1000 * 60 * 60 * 24);
+              subStatus = daysDiff > 90 ? "Desactualizado" : "Al día";
+            }
+          }
+
           return {
             id: sub.id,
             name: sub.name,
             description: sub.description,
             subPath: `${src.folder}/${sub.subFolder}`,
-            status: subMeta.status,
-            lastUpdated: subMeta.lastUpdated,
-            filesCount: subMeta.filesCount,
+            status: subStatus,
+            lastUpdated: subLastUpdated,
+            filesCount: subFilesCount,
             hasDiccionario: subMeta.hasDiccionario,
             hasLeeme: subMeta.hasLeeme,
           };

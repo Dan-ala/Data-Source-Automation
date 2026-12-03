@@ -33,6 +33,10 @@ const SOURCE_FOLDER_MAP: Record<string, string> = {
   convocatorias: "CONVOCATORIAS",
   reps: "REPS",
   terridata: "TerriData",
+  dane_aranceleria: "DANE/ARANCELERIA",
+  dane_pib: "DANE/PIB",
+  dane_geih: "DANE/GEIH",
+  dane_micronegocios: "DANE/MICRONEGOCIOS",
   sineb: "SINEB",
   patentes_sic: "PATENTES_SIC",
   icetex: "ICETEX",
@@ -71,8 +75,22 @@ async function runPostSyncDocGenerators(
 
   const descScript = path.join(process.cwd(), "scripts", "descripcion_general.py");
   const dictScript = path.join(process.cwd(), "scripts", "generar_diccionario.py");
+  const zipScript = path.join(process.cwd(), "scripts", "zip_cleaner.py");
   const pythonBin = resolvePythonWithPandas();
   const logs: string[] = [];
+
+  // Extracción en sitio y limpieza de .zip para cualquier fuente antes de documentar/perfilar
+  if (fs.existsSync(zipScript) && fs.existsSync(archivosDir)) {
+    try {
+      const res = await execFileAsync(pythonBin, [zipScript, archivosDir], {
+        cwd: process.cwd(),
+        timeout: 300000,
+      });
+      if (res.stdout) logs.push(res.stdout.trim());
+    } catch (err: any) {
+      logs.push(`[zip_cleaner.py warning]: ${err.stderr || err.message}`);
+    }
+  }
 
   if (fs.existsSync(descScript)) {
     try {
@@ -231,6 +249,8 @@ function readPendingFromEstadoJson(
           ? "REPS · MinSalud (Registro Actual)"
           : raw?.extractor === "terridata_dnp"
           ? "TerriData · DNP (Descarga completa TXT)"
+          : String(raw?.extractor || "").startsWith("dane_")
+          ? "DANE / SEN · Portal Oficial"
           : "OLE · Mineducación (O3 Web)",
     };
   } catch {
@@ -259,6 +279,13 @@ export async function POST(request: NextRequest) {
     const isConvocatorias = normalizedId === "convocatorias";
     const isReps = normalizedId === "reps";
     const isTerridata = normalizedId === "terridata";
+    const DANE_SUB_MAP: Record<string, string> = {
+      dane_aranceleria: "aranceleria",
+      dane_pib: "pib",
+      dane_geih: "geih",
+      dane_micronegocios: "micronegocios",
+    };
+    const daneSubKey = DANE_SUB_MAP[normalizedId];
     const isCheckAllDatosAbiertos = normalizedId === "datos_abiertos_all" || sourceName === "DATOS_ABIERTOS_ALL";
     const catalogKey = DATOS_ABIERTOS_MAP[normalizedId];
     const basePath = getFuentesBasePath();
@@ -491,6 +518,62 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    // Flujo DANE sub-fuentes (aranceleria, pib, geih, micronegocios) usando extractores/dane/main.py
+    if (daneSubKey) {
+      const daneDir = path.join(process.cwd(), "extractores", "dane");
+      const venvPython = path.join(process.cwd(), "datos_abiertos_downloader", "backend", ".venv", "Scripts", "python.exe");
+      const pythonBin = fs.existsSync(venvPython) ? venvPython : "python";
+      const customArchivosDir = getCustomArchivosDir(normalizedId);
+      const metaDir = getCustomMetaDir(normalizedId) || path.join(basePath, "DANE", daneSubKey.toUpperCase());
+      const isCheck = action === "check";
+      const cliArgs = isCheck
+        ? ["main.py", "--subfuente", daneSubKey, "--verificar", "--fuentes-base", basePath]
+        : ["main.py", "--subfuente", daneSubKey, "--fuentes-base", basePath];
+      if (customArchivosDir) {
+        cliArgs.push("--archivos-dir", customArchivosDir, "--meta-dir", metaDir);
+      }
+
+      let stdout = "";
+      let stderr = "";
+      let hadError = false;
+
+      try {
+        const res = await execFileAsync(pythonBin, cliArgs, {
+          cwd: daneDir,
+          timeout: isCheck ? 180000 : 600000,
+        });
+        stdout = res.stdout;
+        stderr = res.stderr;
+      } catch (err: any) {
+        stdout = err.stdout || "";
+        stderr = err.stderr || err.message || "";
+        hadError = true;
+      }
+
+      const folderName = SOURCE_FOLDER_MAP[normalizedId];
+      const preview = isCheck ? readPendingFromEstadoJson(basePath, folderName, customArchivosDir, metaDir) : null;
+
+      return NextResponse.json({
+        status: hadError ? "warning" : "success",
+        message: isCheck
+          ? `Verificación de ${label} completada.`
+          : `Sincronización de ${label} completada.`,
+        output: stdout || stderr,
+        hadError,
+        docsPending: !isCheck && !hadError,
+        requiresConfirmation: isCheck && preview ? preview.hasPendingUpdates : false,
+        checkSummary: preview,
+        fecha: new Date().toLocaleString("es-CO", {
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+        }),
+      });
+    }
+
     // Flujo real de Datos Abiertos (individual o verificación global de las 9 fuentes)
     if (isCheckAllDatosAbiertos || catalogKey) {
       const backendDir = path.join(process.cwd(), "datos_abiertos_downloader", "backend");
@@ -591,7 +674,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    console.log(`[DSA Backend] Iniciando orquestación para la fuente: ${sourceName}`);
+    // Fuentes sin extractor automatizado conectado aún (evitar falso positivo "al día")
+    return NextResponse.json({
+      status: "not_automated",
+      message: `${label} aún no tiene un extractor automatizado conectado. Puedes gestionarla manualmente o priorizar su automatización.`,
+      requiresConfirmation: false,
+    });
 
     /* =========================================================================
        ARQUITECTURA DE INTEGRACIÓN CON PYTHON: OPCIONES RECOMENDADAS

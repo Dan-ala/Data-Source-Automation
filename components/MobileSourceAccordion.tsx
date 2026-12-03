@@ -159,7 +159,7 @@ export const MobileSourceAccordion: React.FC<MobileSourceAccordionProps> = ({
                   </button>
                 )}
 
-                {(() => {
+                {!hasSubs && (() => {
                   const btnMeta = getSyncButtonMeta(source, isUpdating);
                   const BtnIcon = btnMeta.icon === "download" ? Download : btnMeta.icon === "retry" ? RotateCcw : RefreshCw;
                   return (

@@ -343,8 +343,8 @@ export const SourceCard: React.FC<SourceCardProps> = ({
           </button>
         )}
 
-        {/* Botón Principal de Sincronización según estado de la fuente */}
-        {(() => {
+        {/* Botón Principal de Sincronización según estado de la fuente (oculto si delega en sub-fuentes) */}
+        {!(source.subSources && source.subSources.length > 0) && (() => {
           const btnMeta = getSyncButtonMeta(source, isUpdating);
           const BtnIcon = btnMeta.icon === "download" ? Download : btnMeta.icon === "retry" ? RotateCcw : RefreshCw;
           return (

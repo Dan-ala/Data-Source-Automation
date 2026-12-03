@@ -2,6 +2,7 @@
 
 import React, { useEffect } from "react";
 import { DataSource, DocType, SubSourceItem } from "@/types/source";
+import { getSyncButtonMeta } from "@/lib/sourceAction";
 import {
   X,
   Layers,
@@ -13,17 +14,24 @@ import {
   FileText,
   BookOpen,
   Info,
+  RefreshCw,
+  Download,
+  RotateCcw,
 } from "lucide-react";
 
 interface SubSourcesModalProps {
   source: DataSource | null;
+  updatingSources: Record<string, boolean>;
   onClose: () => void;
+  onUpdate: (source: DataSource) => void;
   onViewDoc: (type: DocType, source: DataSource) => void;
 }
 
 export const SubSourcesModal: React.FC<SubSourcesModalProps> = ({
   source,
+  updatingSources,
   onClose,
+  onUpdate,
   onViewDoc,
 }) => {
   useEffect(() => {
@@ -39,13 +47,20 @@ export const SubSourcesModal: React.FC<SubSourcesModalProps> = ({
     return null;
   }
 
+  const toSubDataSource = (sub: SubSourceItem): DataSource => ({
+    ...source,
+    id: sub.id,
+    name: `${source.name} · ${sub.name}`,
+    subPath: sub.subPath,
+    status: sub.status,
+    filesCount: sub.filesCount,
+    estadoDetalle: undefined,
+    productos: undefined,
+    subSources: undefined,
+  });
+
   const openSubDoc = (type: DocType, sub: SubSourceItem) => {
-    onViewDoc(type, {
-      ...source,
-      id: sub.id,
-      name: `${source.name} · ${sub.name}`,
-      subPath: sub.subPath,
-    });
+    onViewDoc(type, toSubDataSource(sub));
   };
 
   return (
@@ -137,6 +152,23 @@ export const SubSourcesModal: React.FC<SubSourcesModalProps> = ({
                 </div>
 
                 <div className="space-y-2 pt-2 border-t border-slate-100">
+                  {(() => {
+                    const isSubUpdating = !!updatingSources[sub.id];
+                    const btnMeta = getSyncButtonMeta(sub, isSubUpdating);
+                    const BtnIcon = btnMeta.icon === "download" ? Download : btnMeta.icon === "retry" ? RotateCcw : RefreshCw;
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => onUpdate(toSubDataSource(sub))}
+                        disabled={isSubUpdating}
+                        className="w-full bg-cadit-yellow hover:bg-cadit-ochre active:scale-[0.99] text-cadit-navy font-bold py-2 px-3 rounded-lg transition-all text-xs flex items-center justify-center gap-1.5 shadow-2xs disabled:opacity-60 cursor-pointer"
+                      >
+                        <BtnIcon className={`w-3.5 h-3.5 ${btnMeta.spinning ? "animate-spin" : ""}`} />
+                        <span>{btnMeta.label}</span>
+                      </button>
+                    );
+                  })()}
+
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"

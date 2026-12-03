@@ -612,7 +612,12 @@ export default function DashboardPage() {
 
       const data = await response.json();
 
-      if (response.ok && (data.status === "success" || data.status === "warning")) {
+      if (response.ok && data.status === "not_automated") {
+        setToast({
+          message: data.message || `${source.name} aún no tiene extractor automatizado conectado.`,
+          type: "error",
+        });
+      } else if (response.ok && (data.status === "success" || data.status === "warning")) {
         await fetchSources();
 
         if (data.requiresConfirmation && data.checkSummary) {
@@ -663,7 +668,12 @@ export default function DashboardPage() {
       const data = await response.json();
       await fetchSources();
 
-      if (response.ok && (data.status === "success" || data.status === "warning")) {
+      if (response.ok && data.status === "not_automated") {
+        setToast({
+          message: data.message || `${source.name} aún no tiene extractor automatizado conectado.`,
+          type: "error",
+        });
+      } else if (response.ok && (data.status === "success" || data.status === "warning")) {
         setConfirmCompleted(true);
         await new Promise((resolve) => setTimeout(resolve, 650));
         setSyncConfirmData(null);
@@ -1253,8 +1263,14 @@ export default function DashboardPage() {
 
       {/* Modal de sub-fuentes (ej. DANE / ICFES) */}
       <SubSourcesModal
-        source={subSourcesModalSource}
+        source={
+          subSourcesModalSource
+            ? sources.find((s) => s.id === subSourcesModalSource.id) || subSourcesModalSource
+            : null
+        }
+        updatingSources={updatingSources}
         onClose={() => setSubSourcesModalSource(null)}
+        onUpdate={handleUpdateSource}
         onViewDoc={handleOpenDocModal}
       />
 
