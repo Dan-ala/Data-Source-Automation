@@ -1,7 +1,7 @@
 # Descripción General de la Fuente: DANE
 **Institución:** Corporación Universitaria Minuto de Dios - UNIMINUTO  
 **Área Responsable:** CADIT  
-**Fecha de Emisión:** 2026-10-27 16:50:56  
+**Fecha de Emisión:** 2026-12-03 10:51:01  
 
 ---
 

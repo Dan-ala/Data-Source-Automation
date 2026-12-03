@@ -1,6 +1,6 @@
 # Diccionario de Datos - DANE
 **Unidad:** CADIT - UNIMINUTO  
-**Última Actualización:** 2026-10-27 16:50:56  
+**Última Actualización:** 2026-12-03 10:51:01  
 **Versión del Esquema:** 1.2  
 
 ---

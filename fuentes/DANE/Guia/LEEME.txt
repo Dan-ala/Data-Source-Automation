@@ -2,7 +2,7 @@
 GUIA OPERATIVA DE LA FUENTE: DANE
 CADIT - UNIMINUTO (Data Sources Automation - DSA)
 ================================================================================
-Fecha de Sincronización: 2026-10-27 16:50:56
+Fecha de Sincronización: 2026-12-03 10:51:01
 Estado del Proceso: OK (Automatizado)
 
 ESTRUCTURA DE ARCHIVOS:

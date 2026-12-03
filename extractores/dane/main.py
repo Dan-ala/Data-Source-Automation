@@ -63,6 +63,12 @@ SUBFUENTES_META = {
         "dias_verif": 15,
         "origen_url": "https://microdatos.dane.gov.co/index.php/catalog/",
     },
+    "pobreza": {
+        "nombre": "DANE - Pobreza (IPM y MPMD 2025+)",
+        "frecuencia": "anual",
+        "dias_verif": 15,
+        "origen_url": "https://microdatos.dane.gov.co/index.php/catalog/",
+    },
 }
 
 CANDIDATE_FUENTES_PATHS = [
@@ -170,17 +176,18 @@ def _descubrir_pib(client: httpx.Client) -> list[dict]:
     return items
 
 
-def _descubrir_catalogos_nada(client: httpx.Client, subfuente: str) -> dict[str, str]:
+def _descubrir_catalogos_nada(client: httpx.Client, subfuente: str) -> list[tuple[str, str]]:
     """Descubre dinámicamente todos los años publicados en microdatos.dane.gov.co vía API NADA."""
     resp = _get_with_retry(client, f"{NADA_SEARCH_URL}?ps=1000")
     rows = resp.json().get("result", {}).get("rows", [])
-    catalogs: dict[str, str] = {}
+    catalogs: list[tuple[str, str]] = []
+    seen_ids: set[str] = set()
 
     for row in rows:
         title = str(row.get("title") or "")
         t_low = title.lower()
         cat_id = str(row.get("id") or "").strip()
-        if not cat_id:
+        if not cat_id or cat_id in seen_ids:
             continue
 
         m_year = re.search(r"(20\d{2})", title)
@@ -194,15 +201,30 @@ def _descubrir_catalogos_nada(client: httpx.Client, subfuente: str) -> dict[str,
                 and "empalme" not in t_low
                 and "factores de expans" not in t_low
             ):
-                catalogs[str(year)] = cat_id
+                seen_ids.add(cat_id)
+                catalogs.append((str(year), cat_id))
         elif subfuente == "micronegocios":
             if "encuesta de micronegocios" in t_low and year >= 2019:
-                catalogs[f"Emicron{year}"] = cat_id
+                seen_ids.add(cat_id)
+                catalogs.append((f"Emicron{year}", cat_id))
+        elif subfuente == "pobreza":
+            if "pobreza multidimensional" in t_low and "ipm" in t_low and year >= 2025:
+                seen_ids.add(cat_id)
+                catalogs.append((f"IPM/{year}", cat_id))
+            elif (
+                "medición de pobreza monetaria y desigualdad" in t_low
+                and year >= 2025
+                and "san andr" not in t_low
+                and "empalme" not in t_low
+                and "movil" not in t_low
+            ):
+                seen_ids.add(cat_id)
+                catalogs.append((f"MPMD/{year}", cat_id))
 
     if not catalogs:
         raise RuntimeError(f"No se encontraron catálogos dinámicos en NADA para {subfuente}.")
 
-    return dict(sorted(catalogs.items(), key=lambda kv: kv[0]))
+    return sorted(catalogs, key=lambda kv: (kv[0], kv[1]))
 
 
 def _descubrir_nada(client: httpx.Client, subfuente: str) -> list[dict]:
@@ -213,7 +235,7 @@ def _descubrir_nada(client: httpx.Client, subfuente: str) -> list[dict]:
         r"""mostrarModal\(\s*['"]([^'"]+)['"]\s*,\s*['"](https?://[^'"]+/download/\d+)\s*['"]\s*\)""",
         re.I,
     )
-    for folder_label, cat_id in catalogs.items():
+    for folder_label, cat_id in catalogs:
         cat_url = f"https://microdatos.dane.gov.co/index.php/catalog/{cat_id}/get-microdata"
         resp = _get_with_retry(client, cat_url)
         matches = pattern.findall(resp.text)
@@ -241,7 +263,7 @@ def descubrir_recursos(client: httpx.Client, subfuente: str) -> list[dict]:
         return _descubrir_aranceleria(client)
     if subfuente == "pib":
         return _descubrir_pib(client)
-    if subfuente in ("geih", "micronegocios"):
+    if subfuente in ("geih", "micronegocios", "pobreza"):
         return _descubrir_nada(client, subfuente)
     raise ValueError(f"Sub-fuente no soportada: {subfuente}")
 
@@ -380,6 +402,31 @@ def _registrar_ejecucion(meta_dir: Path, inicio_dt: datetime, resultado: str, de
         f.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
 
+def _organizar_ipm_pobreza(archivos_dir: Path) -> None:
+    """Organiza los CSV de pobreza/IPM/<año>/ en IPM/<año>/{DEPARTAMENTAL,NACIONAL,PDET,Victimas_ECV}/."""
+    ipm_dir = archivos_dir / "IPM"
+    if not ipm_dir.exists():
+        return
+    for year_dir in sorted(ipm_dir.iterdir()):
+        if not year_dir.is_dir() or not year_dir.name.isdigit():
+            continue
+        for csv_path in sorted(year_dir.glob("*.csv")):
+            name_upper = csv_path.name.upper()
+            if "DEPARTAMENTAL" in name_upper:
+                categoria = "DEPARTAMENTAL"
+            elif "NACIONAL" in name_upper:
+                categoria = "NACIONAL"
+            elif "PDET" in name_upper:
+                categoria = "PDET"
+            elif "VICTIMA" in name_upper:
+                categoria = "Victimas_ECV"
+            else:
+                continue
+            dest_dir = year_dir / categoria
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            csv_path.replace(dest_dir / csv_path.name)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Extractor DANE (Arancelería, PIB, GEIH, Micronegocios)")
     parser.add_argument("--subfuente", required=True, choices=list(SUBFUENTES_META.keys()))
@@ -474,10 +521,17 @@ def main() -> int:
                 print(f"[{idx}/{len(pendientes)}] Descargando {it['rel_path']} ...", flush=True)
                 total_bytes += _descargar_archivo_atomico(client, it["url"], dest)
 
-            # Extracción en sitio y limpieza de .zip (incluidos .zip anidados)
-            zip_res = extraer_y_limpiar_zips(archivos_dir)
+            # Extracción en sitio y limpieza de .zip (incluidos .zip anidados); en microdatos conservar solo .csv
+            only_ext = {".csv"} if sub in ("geih", "micronegocios", "pobreza") else None
+            zip_res = extraer_y_limpiar_zips(
+                archivos_dir,
+                allowed_extensions=only_ext,
+                flatten_depth=2 if sub == "pobreza" else 0,
+            )
             if zip_res["errores"]:
                 raise RuntimeError("Errores al descomprimir .zip: " + "; ".join(zip_res["errores"]))
+            if sub == "pobreza":
+                _organizar_ipm_pobreza(archivos_dir)
 
             nuevos_procesados = sorted(procesados | {it["rel_path"] for it in items})
             duracion = round(time.time() - inicio, 1)

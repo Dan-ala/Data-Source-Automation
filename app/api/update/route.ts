@@ -37,6 +37,7 @@ const SOURCE_FOLDER_MAP: Record<string, string> = {
   dane_pib: "DANE/PIB",
   dane_geih: "DANE/GEIH",
   dane_micronegocios: "DANE/MICRONEGOCIOS",
+  dane_pobreza: "DANE/POBREZA",
   sineb: "SINEB",
   patentes_sic: "PATENTES_SIC",
   icetex: "ICETEX",
@@ -60,11 +61,25 @@ function resolvePythonWithPandas(): string {
   return "python";
 }
 
+const CSV_ONLY_ZIP_SOURCES = new Set([
+  "dane_geih",
+  "dane_micronegocios",
+  "dane_pobreza",
+  "dane_censo",
+  "estadisticas_vitales",
+  "saber_pro",
+  "saber_11",
+  "saber_tyt",
+  "pre_saber",
+  "saber_3_5_9",
+]);
+
 async function runPostSyncDocGenerators(
   basePath: string,
   folderName: string,
   customArchivosDir?: string,
-  customMetaDir?: string
+  customMetaDir?: string,
+  sourceId?: string
 ): Promise<string> {
   const sourceDir = customMetaDir || path.join(basePath, ...folderName.split("/"));
   const archivosDir = customArchivosDir || path.join(sourceDir, "Archivos");
@@ -82,7 +97,11 @@ async function runPostSyncDocGenerators(
   // Extracción en sitio y limpieza de .zip para cualquier fuente antes de documentar/perfilar
   if (fs.existsSync(zipScript) && fs.existsSync(archivosDir)) {
     try {
-      const res = await execFileAsync(pythonBin, [zipScript, archivosDir], {
+      const zipArgs = [zipScript, archivosDir];
+      if (sourceId && CSV_ONLY_ZIP_SOURCES.has(sourceId.toLowerCase())) {
+        zipArgs.push("--only-ext", ".csv");
+      }
+      const res = await execFileAsync(pythonBin, zipArgs, {
         cwd: process.cwd(),
         timeout: 300000,
       });
@@ -284,6 +303,7 @@ export async function POST(request: NextRequest) {
       dane_pib: "pib",
       dane_geih: "geih",
       dane_micronegocios: "micronegocios",
+      dane_pobreza: "pobreza",
     };
     const daneSubKey = DANE_SUB_MAP[normalizedId];
     const isCheckAllDatosAbiertos = normalizedId === "datos_abiertos_all" || sourceName === "DATOS_ABIERTOS_ALL";
@@ -295,7 +315,7 @@ export async function POST(request: NextRequest) {
       const folderName = SOURCE_FOLDER_MAP[normalizedId] || label;
       const customArchivosDir = getCustomArchivosDir(normalizedId);
       const customMetaDir = getCustomMetaDir(normalizedId);
-      const docsOutput = await runPostSyncDocGenerators(basePath, folderName, customArchivosDir, customMetaDir);
+      const docsOutput = await runPostSyncDocGenerators(basePath, folderName, customArchivosDir, customMetaDir, normalizedId);
       return NextResponse.json({
         status: "success",
         message: `Descripción General y Diccionario de ${label} actualizados.`,
