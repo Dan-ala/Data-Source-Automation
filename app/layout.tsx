@@ -23,8 +23,13 @@ export const metadata: Metadata = {
     title: "DSA CADIT",
   },
   icons: {
-    icon: "/brand/CADIT-icono-cabeza.svg",
-    apple: "/brand/CADIT-icono-cabeza.svg",
+    icon: [
+      { url: "/brand/CADIT-icono-cabeza.svg", type: "image/svg+xml" },
+      { url: "/brand/icon-192.png", sizes: "192x192", type: "image/png" },
+    ],
+    apple: [
+      { url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
+    ],
   },
 };
 
