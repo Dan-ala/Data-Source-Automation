@@ -225,7 +225,80 @@ def main() -> int:
         print(json.dumps({"ok": not errores, "checks": checks}, ensure_ascii=False, indent=2))
         return 1 if errores else 0
 
-    # Descarga completa de los 7 módulos (sobrescribiendo archivos previos en Archivos/)
+    # Descarga completa de los 6 módulos (sobrescribiendo archivos previos en Archivos/)
+    prev_prods = _cargar_productos_previos(fuente_dir)
+    productos_live: dict = {}
+    errores_live: list[str] = []
+    for key in reps_export.ORDER:
+        _btn, _val, fname, titulo = reps_export.MODULES[key]
+        if key in prev_prods:
+            productos_live[key] = dict(prev_prods[key])
+        else:
+            productos_live[key] = {
+                "clave": key,
+                "nombre": f"{titulo} ({fname})",
+                "corte_descargado": None,
+                "corte_disponible": ahora.strftime("%Y-%m-%d"),
+                "ultima_verificacion": ahora.isoformat(),
+                "proxima_verificacion": proxima.isoformat(),
+                "frecuencia_publicacion": "diaria",
+                "estado": "sin_descarga" if not (archivos_dir / fname).is_file() else "datos_nuevos",
+                "nota": f"Falta {fname} en Archivos/." if not (archivos_dir / fname).is_file() else None,
+            }
+
+    def _on_export_progress(ev: dict) -> None:
+        evt = ev.get("event")
+        if evt == "module_done":
+            r = ev.get("info", {})
+            key = r.get("modulo")
+            if key in reps_export.MODULES:
+                _btn, _val, fname, titulo = reps_export.MODULES[key]
+                regs = r.get("registros") or 0
+                corte = r.get("fecha_corte_REPS") or ahora.strftime("%Y-%m-%d")
+                nota = (
+                    f"{regs:,} registros | {r.get('columnas')} columnas"
+                    if r.get("registros") is not None
+                    else f"{r.get('bytes', 0):,} bytes"
+                )
+                productos_live[key] = {
+                    "clave": key,
+                    "nombre": f"{titulo} ({fname})",
+                    "corte_descargado": corte,
+                    "corte_disponible": corte,
+                    "ultima_verificacion": ahora.isoformat(),
+                    "proxima_verificacion": proxima.isoformat(),
+                    "frecuencia_publicacion": "diaria",
+                    "estado": "al_dia",
+                    "nota": nota,
+                }
+                _escribir_estado_json(
+                    fuente_dir,
+                    productos_live,
+                    error_verificacion="; ".join(errores_live) if errores_live else None,
+                )
+        elif evt == "module_error":
+            key = ev.get("modulo")
+            err_msg = ev.get("error") or "Error en descarga"
+            if key in reps_export.MODULES:
+                _btn, _val, fname, titulo = reps_export.MODULES[key]
+                errores_live.append(f"{key}: {err_msg}")
+                productos_live[key] = {
+                    "clave": key,
+                    "nombre": f"{titulo} ({fname})",
+                    "corte_descargado": None,
+                    "corte_disponible": ahora.strftime("%Y-%m-%d"),
+                    "ultima_verificacion": ahora.isoformat(),
+                    "proxima_verificacion": proxima.isoformat(),
+                    "frecuencia_publicacion": "diaria",
+                    "estado": "fallida",
+                    "nota": err_msg,
+                }
+                _escribir_estado_json(
+                    fuente_dir,
+                    productos_live,
+                    error_verificacion="; ".join(errores_live),
+                )
+
     try:
         with tempfile.TemporaryDirectory(prefix="reps_stage_") as stage_dir:
             manifest = reps_export.run_export(
@@ -233,6 +306,7 @@ def main() -> int:
                 overwrite=True,
                 retries=args.retries,
                 staging_dir=stage_dir,
+                on_progress=_on_export_progress,
                 manifest_path=str(manifest_etl),
             )
 

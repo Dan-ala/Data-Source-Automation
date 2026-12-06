@@ -277,6 +277,115 @@ function readPendingFromEstadoJson(
   }
 }
 
+function summarizeCliError(err: any, stdout: string, stderr: string): string {
+  if (err?.killed || err?.signal === "SIGTERM" || /timed out/i.test(String(err?.message || ""))) {
+    return "Tiempo de espera agotado (timeout) al ejecutar el extractor.";
+  }
+  const raw = (stderr || stdout || err?.message || "Error desconocido en el extractor").trim();
+  const lines = raw.split(/\r?\n/).map((l: string) => l.trim()).filter(Boolean);
+  const picked = lines.length > 0 ? lines[lines.length - 1] : raw;
+  return picked.length > 240 ? `${picked.slice(0, 237)}...` : picked;
+}
+
+function persistSourceFailure(
+  metaDir: string,
+  sourceLabel: string,
+  actionLabel: string,
+  errorSummary: string
+): void {
+  try {
+    const etlDir = path.join(metaDir, "ETL");
+    fs.mkdirSync(etlDir, { recursive: true });
+    const estadoPath = path.join(etlDir, "estado.json");
+    const nowIso = new Date().toISOString();
+
+    let payload: Record<string, any> = {
+      esquema_version: 1,
+      fuente: sourceLabel,
+      productos: {},
+    };
+    if (fs.existsSync(estadoPath)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(estadoPath, "utf-8"));
+        if (parsed && typeof parsed === "object") {
+          payload = parsed;
+        }
+      } catch {
+        // conservar estructura base si estado.json estaba corrupto
+      }
+    }
+
+    payload.estado = "fallida";
+    payload.ultima_actualizacion = nowIso;
+    payload.ultimo_error_verificacion = {
+      error: `[${actionLabel}] ${errorSummary}`,
+      fecha: nowIso,
+    };
+    fs.writeFileSync(estadoPath, JSON.stringify(payload, null, 2), "utf-8");
+
+    const jsonlPath = path.join(etlDir, "ejecuciones.jsonl");
+    let alreadyLogged = false;
+    if (fs.existsSync(jsonlPath)) {
+      const lines = fs.readFileSync(jsonlPath, "utf-8").split(/\r?\n/).filter((l: string) => l.trim());
+      const lastLine = lines[lines.length - 1];
+      if (lastLine) {
+        try {
+          const lastEntry = JSON.parse(lastLine);
+          const lastEnd = Date.parse(lastEntry?.fecha_fin || "");
+          if (lastEntry?.resultado === "fallido" && !isNaN(lastEnd) && Date.now() - lastEnd < 15000) {
+            alreadyLogged = true;
+          }
+        } catch {
+          // ignorar línea malformada
+        }
+      }
+    }
+    if (!alreadyLogged) {
+      const entry = {
+        fecha_inicio: nowIso,
+        fecha_fin: nowIso,
+        resultado: "fallido",
+        registros: 0,
+        detalle: `[${actionLabel}] ${errorSummary}`,
+      };
+      fs.appendFileSync(jsonlPath, JSON.stringify(entry) + "\n", "utf-8");
+    }
+  } catch {
+    // no bloquear la respuesta HTTP si falla la escritura en trazabilidad
+  }
+}
+
+async function runExtractorCli(opts: {
+  pythonBin: string;
+  cliArgs: string[];
+  cwd: string;
+  timeout: number;
+  metaDir?: string;
+  sourceLabel: string;
+  isCheck: boolean;
+}): Promise<{ stdout: string; stderr: string; hadError: boolean }> {
+  try {
+    const res = await execFileAsync(opts.pythonBin, opts.cliArgs, {
+      cwd: opts.cwd,
+      timeout: opts.timeout,
+    });
+    return { stdout: res.stdout, stderr: res.stderr, hadError: false };
+  } catch (err: any) {
+    const stdout = err.stdout || "";
+    const stderr = err.stderr || err.message || "";
+    if (opts.metaDir) {
+      const summary = summarizeCliError(err, stdout, stderr);
+      persistSourceFailure(
+        opts.metaDir,
+        opts.sourceLabel,
+        opts.isCheck ? "Verificación" : "Descarga",
+        summary
+      );
+    }
+    return { stdout, stderr, hadError: true };
+  }
+}
+
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
@@ -336,22 +445,15 @@ export async function POST(request: NextRequest) {
         ? ["main.py", "--verificar", "--output-dir", oleOutDir, "--meta-dir", oleMetaDir]
         : ["main.py", "--cli", "--departamento", "Colombia", "--output-dir", oleOutDir, "--meta-dir", oleMetaDir];
 
-      let stdout = "";
-      let stderr = "";
-      let hadError = false;
-
-      try {
-        const res = await execFileAsync(pythonBin, cliArgs, {
-          cwd: oleDir,
-          timeout: 180000,
-        });
-        stdout = res.stdout;
-        stderr = res.stderr;
-      } catch (err: any) {
-        stdout = err.stdout || "";
-        stderr = err.stderr || err.message || "";
-        hadError = true;
-      }
+      const { stdout, stderr, hadError } = await runExtractorCli({
+        pythonBin,
+        cliArgs,
+        cwd: oleDir,
+        timeout: 180000,
+        metaDir: oleMetaDir,
+        sourceLabel: "OLE",
+        isCheck,
+      });
 
       const preview = isCheck ? readPendingFromEstadoJson(basePath, "OLE", oleOutDir, oleMetaDir) : null;
 
@@ -392,22 +494,15 @@ export async function POST(request: NextRequest) {
         cliArgs.push("--archivos-dir", customArchivosDir, "--meta-dir", metaDir);
       }
 
-      let stdout = "";
-      let stderr = "";
-      let hadError = false;
-
-      try {
-        const res = await execFileAsync(pythonBin, cliArgs, {
-          cwd: convDir,
-          timeout: 300000,
-        });
-        stdout = res.stdout;
-        stderr = res.stderr;
-      } catch (err: any) {
-        stdout = err.stdout || "";
-        stderr = err.stderr || err.message || "";
-        hadError = true;
-      }
+      const { stdout, stderr, hadError } = await runExtractorCli({
+        pythonBin,
+        cliArgs,
+        cwd: convDir,
+        timeout: 300000,
+        metaDir,
+        sourceLabel: "CONVOCATORIAS",
+        isCheck,
+      });
 
       const preview = isCheck ? readPendingFromEstadoJson(basePath, "CONVOCATORIAS", customArchivosDir, metaDir) : null;
 
@@ -445,22 +540,15 @@ export async function POST(request: NextRequest) {
         cliArgs.push("--archivos-dir", customArchivosDir, "--meta-dir", metaDir);
       }
 
-      let stdout = "";
-      let stderr = "";
-      let hadError = false;
-
-      try {
-        const res = await execFileAsync("python", cliArgs, {
-          cwd: repsDir,
-          timeout: isCheck ? 180000 : 600000,
-        });
-        stdout = res.stdout;
-        stderr = res.stderr;
-      } catch (err: any) {
-        stdout = err.stdout || "";
-        stderr = err.stderr || err.message || "";
-        hadError = true;
-      }
+      const { stdout, stderr, hadError } = await runExtractorCli({
+        pythonBin: "python",
+        cliArgs,
+        cwd: repsDir,
+        timeout: isCheck ? 180000 : 1200000,
+        metaDir,
+        sourceLabel: "REPS",
+        isCheck,
+      });
 
       const preview = isCheck ? readPendingFromEstadoJson(basePath, "REPS", customArchivosDir, metaDir) : null;
 
@@ -498,22 +586,15 @@ export async function POST(request: NextRequest) {
         cliArgs.push("--archivos-dir", customArchivosDir, "--meta-dir", metaDir);
       }
 
-      let stdout = "";
-      let stderr = "";
-      let hadError = false;
-
-      try {
-        const res = await execFileAsync("python", cliArgs, {
-          cwd: tdDir,
-          timeout: isCheck ? 60000 : 600000,
-        });
-        stdout = res.stdout;
-        stderr = res.stderr;
-      } catch (err: any) {
-        stdout = err.stdout || "";
-        stderr = err.stderr || err.message || "";
-        hadError = true;
-      }
+      const { stdout, stderr, hadError } = await runExtractorCli({
+        pythonBin: "python",
+        cliArgs,
+        cwd: tdDir,
+        timeout: isCheck ? 60000 : 600000,
+        metaDir,
+        sourceLabel: "TerriData",
+        isCheck,
+      });
 
       const preview = isCheck ? readPendingFromEstadoJson(basePath, "TerriData", customArchivosDir, metaDir) : null;
 
@@ -553,22 +634,15 @@ export async function POST(request: NextRequest) {
         cliArgs.push("--archivos-dir", customArchivosDir, "--meta-dir", metaDir);
       }
 
-      let stdout = "";
-      let stderr = "";
-      let hadError = false;
-
-      try {
-        const res = await execFileAsync(pythonBin, cliArgs, {
-          cwd: daneDir,
-          timeout: isCheck ? 180000 : 600000,
-        });
-        stdout = res.stdout;
-        stderr = res.stderr;
-      } catch (err: any) {
-        stdout = err.stdout || "";
-        stderr = err.stderr || err.message || "";
-        hadError = true;
-      }
+      const { stdout, stderr, hadError } = await runExtractorCli({
+        pythonBin,
+        cliArgs,
+        cwd: daneDir,
+        timeout: isCheck ? 180000 : 600000,
+        metaDir,
+        sourceLabel: label,
+        isCheck,
+      });
 
       const folderName = SOURCE_FOLDER_MAP[normalizedId];
       const preview = isCheck ? readPendingFromEstadoJson(basePath, folderName, customArchivosDir, metaDir) : null;
@@ -621,24 +695,17 @@ export async function POST(request: NextRequest) {
         if (isCheck) cliArgs.push("--check-only");
       }
 
-      let stdout = "";
-      let stderr = "";
-      let hadError = false;
-
-      try {
-        const res = await execFileAsync(pythonBin, cliArgs, {
-          cwd: backendDir,
-          timeout: 180000,
-        });
-        stdout = res.stdout;
-        stderr = res.stderr;
-      } catch (err: any) {
-        stdout = err.stdout || "";
-        stderr = err.stderr || err.message || "";
-        hadError = true;
-      }
-
       const folderName = SOURCE_FOLDER_MAP[normalizedId];
+      const fallbackMetaDir = !isCheckAllDatosAbiertos && folderName ? path.join(basePath, ...folderName.split("/")) : undefined;
+      const { stdout, stderr, hadError } = await runExtractorCli({
+        pythonBin,
+        cliArgs,
+        cwd: backendDir,
+        timeout: 180000,
+        metaDir: !isCheckAllDatosAbiertos ? (customMetaDir || fallbackMetaDir) : undefined,
+        sourceLabel: label,
+        isCheck,
+      });
       const preview = !isCheckAllDatosAbiertos && isCheck && folderName
         ? readPendingFromEstadoJson(basePath, folderName, customArchivosDir, customMetaDir)
         : null;

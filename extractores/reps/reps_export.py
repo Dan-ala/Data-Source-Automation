@@ -20,6 +20,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import sys
 import tempfile
 import time
@@ -117,12 +118,27 @@ class SessionExpiredError(RuntimeError):
     """Error lanzado cuando la sesion del portal REPS expira."""
 
 
+_ORIG_GETADDRINFO = socket.getaddrinfo
+
+
+def _prefer_ipv4_getaddrinfo(*args, **kwargs):
+    res = _ORIG_GETADDRINFO(*args, **kwargs)
+    return sorted(res, key=lambda item: 0 if item[0] == socket.AF_INET else 1)
+
+
+def _enable_ipv4_preference():
+    """Prioriza IPv4 sobre IPv6 para evitar timeouts de 20s por cada request en redes residenciales."""
+    if socket.getaddrinfo is not _prefer_ipv4_getaddrinfo:
+        socket.getaddrinfo = _prefer_ipv4_getaddrinfo
+
+
 class ValidationError(RuntimeError):
     """Error lanzado cuando un archivo descargado no pasa validaciones."""
 
 
 class RepsSession:
     def __init__(self, retries=3, timeout=900):
+        _enable_ipv4_preference()
         self.retries = retries
         self.timeout = timeout
         self.cj = http.cookiejar.CookieJar()

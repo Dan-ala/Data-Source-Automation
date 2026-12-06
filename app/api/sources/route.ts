@@ -455,11 +455,12 @@ async function inspectFolderMetadata(folderPath: string): Promise<{
 async function getArchivosStats(
   folderPath: string,
   customArchivosDir?: string
-): Promise<{ hasFiles: boolean; latestMtime: Date | null; fileCount: number }> {
+): Promise<{ hasFiles: boolean; latestMtime: Date | null; fileCount: number; fileNames: Set<string> }> {
   const archivosDir = customArchivosDir || path.join(folderPath, "Archivos");
   let hasFiles = false;
   let latestMs = 0;
   let fileCount = 0;
+  const fileNames = new Set<string>();
 
   async function walkArchivos(dir: string) {
     const entries = await fs.readdir(dir, { withFileTypes: true });
@@ -471,6 +472,7 @@ async function getArchivosStats(
       if (entry.isFile()) {
         hasFiles = true;
         fileCount++;
+        fileNames.add(entry.name.toLowerCase());
         const st = await fs.stat(fullPath);
         if (st.mtimeMs > latestMs) latestMs = st.mtimeMs;
       } else if (entry.isDirectory()) {
@@ -482,10 +484,10 @@ async function getArchivosStats(
   try {
     await walkArchivos(archivosDir);
   } catch {
-    return { hasFiles: false, latestMtime: null, fileCount: 0 };
+    return { hasFiles: false, latestMtime: null, fileCount: 0, fileNames };
   }
 
-  return { hasFiles, latestMtime: latestMs > 0 ? new Date(latestMs) : null, fileCount };
+  return { hasFiles, latestMtime: latestMs > 0 ? new Date(latestMs) : null, fileCount, fileNames };
 }
 
 async function readEjecucionesSummary(folderPath: string): Promise<ExecutionSummary | undefined> {
@@ -616,6 +618,9 @@ export async function GET() {
           if (!estadoDetalle) {
             estadoDetalle = "sin_descarga";
           }
+          if (typeof estadoData.estado === "string" && estadoData.estado.toLowerCase() === "fallida") {
+            estadoDetalle = "fallida";
+          }
         } else if (typeof estadoData.estado === "string") {
           estadoDetalle = estadoData.estado.toLowerCase();
         }
@@ -657,6 +662,13 @@ export async function GET() {
         let changed = false;
         productos = productos.map((pr) => {
           if (pr.estado === "sin_descarga" && !pr.corte_descargado) {
+            if (pr.nota && pr.nota.toLowerCase().startsWith("falta ")) {
+              return pr;
+            }
+            const fileMatch = pr.nombre?.match(/\(([^()]+\.[a-z0-9]+)\)\s*$/i);
+            if (fileMatch && !archivosStats.fileNames.has(fileMatch[1].toLowerCase())) {
+              return pr;
+            }
             if (pr.corte_disponible) {
               const dispDate = new Date(pr.corte_disponible);
               if (!isNaN(dispDate.getTime())) {
@@ -690,7 +702,7 @@ export async function GET() {
           return pr;
         });
 
-        if (changed) {
+        if (changed && estadoDetalle !== "fallida") {
           const ORDEN_GRAVEDAD = ["fallida", "datos_nuevos", "vencida", "sin_descarga", "al_dia"];
           const estadosPresentes = new Set(productos.map((pr) => pr.estado));
           for (const grav of ORDEN_GRAVEDAD) {
