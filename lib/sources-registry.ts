@@ -53,6 +53,8 @@ export type ExtractionConfig =
       strategy: "socrata";
       catalogKey: string;
       timeoutMs?: number;
+      checkTimeoutMs?: number;
+      syncTimeoutMs?: number;
     }
   | {
       strategy: "python_cli";
@@ -97,7 +99,7 @@ export interface SourceRegistryEntry {
 }
 
 function buildDabStrategy(catalogKey: string): ExtractionConfig {
-  return { strategy: "socrata", catalogKey, timeoutMs: 180000 };
+  return { strategy: "socrata", catalogKey, checkTimeoutMs: 180000, syncTimeoutMs: 900000 };
 }
 
 function buildDaneStrategy(subKey: string): ExtractionConfig {

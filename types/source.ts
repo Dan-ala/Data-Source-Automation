@@ -65,6 +65,7 @@ export interface DataSource {
   hasDiccionario?: boolean;
   hasLeeme?: boolean;
   subPath?: string;
+  landingRelPath?: string;
   estadoDetalle?: string;
   productos?: ProductoEstado[];
   ultimoErrorVerificacion?: UltimoErrorVerificacion | null;

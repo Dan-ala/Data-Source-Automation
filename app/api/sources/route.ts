@@ -116,7 +116,13 @@ async function getArchivosStats(
   async function walkArchivos(dir: string) {
     const entries = await fs.readdir(dir, { withFileTypes: true });
     for (const entry of entries) {
-      if (entry.name.startsWith(".") || entry.name.toLowerCase() === "desktop.ini" || entry.name.toLowerCase() === "thumbs.db") {
+      const lowerName = entry.name.toLowerCase();
+      if (
+        entry.name.startsWith(".") ||
+        lowerName === "desktop.ini" ||
+        lowerName === "thumbs.db" ||
+        lowerName.endsWith(".part")
+      ) {
         continue;
       }
       const fullPath = path.join(dir, entry.name);
@@ -312,8 +318,26 @@ export async function GET() {
       } else if (archivosStats.hasFiles && archivosStats.latestMtime && productos && productos.length > 0) {
         const localDateLabel = `${archivosStats.latestMtime.toISOString().slice(0, 10)} (local)`;
         let changed = false;
+        const socrataIdRegex = /^[a-z0-9]{4}-[a-z0-9]{4}$/i;
+        const hasLocalFileForProduct = (prId?: string) => {
+          if (!prId || !socrataIdRegex.test(prId)) return true;
+          const token = prId.toLowerCase();
+          return Array.from(archivosStats.fileNames).some((fname) => fname.includes(token));
+        };
+
         productos = productos.map((pr) => {
+          if (pr.estado === "al_dia" && !hasLocalFileForProduct(pr.clave)) {
+            changed = true;
+            return {
+              ...pr,
+              estado: "sin_descarga",
+              nota: "Archivo local no encontrado en Archivos/ (descarga eliminada o incompleta).",
+            };
+          }
           if (pr.estado === "sin_descarga" && !pr.corte_descargado) {
+            if (!hasLocalFileForProduct(pr.clave)) {
+              return pr;
+            }
             if (pr.nota && pr.nota.toLowerCase().startsWith("falta ")) {
               return pr;
             }
@@ -454,6 +478,7 @@ export async function GET() {
       hasDiccionario,
       hasLeeme,
       subPath: src.subFolder ? `${src.folder}/${src.subFolder}` : src.folder,
+      landingRelPath: src.landingRelPath.replace(/\\/g, "/"),
       estadoDetalle,
       productos,
       ultimoErrorVerificacion,

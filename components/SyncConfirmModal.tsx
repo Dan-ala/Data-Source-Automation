@@ -175,7 +175,7 @@ export const SyncConfirmModal: React.FC<SyncConfirmModalProps> = ({
             <p className="text-slate-600">
               Al confirmar, se descargarán los archivos en{" "}
               <code className="bg-slate-100 px-1.5 py-0.5 rounded font-mono text-[11px]">
-                {source.subPath || source.name}/Archivos
+                LANDING_BASE_EXTERNA/{source.landingRelPath || source.subPath || source.name}
               </code>{" "}
               y se actualizarán{" "}
               <code className="bg-slate-100 px-1.5 py-0.5 rounded font-mono text-[11px]">

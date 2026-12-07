@@ -192,6 +192,26 @@ def validate_downloaded_file(
     return True, row_count, columns, None
 
 
+def _find_local_dataset_file(
+    archivos_dir: Path,
+    ds_id: str,
+    expected_filename: str | None = None,
+) -> Path | None:
+    """Busca en archivos_dir un archivo completo (no .part) perteneciente a ds_id."""
+    if not archivos_dir.exists():
+        return None
+    if expected_filename:
+        cand = archivos_dir / expected_filename
+        if cand.is_file() and not cand.name.lower().endswith(".part") and cand.stat().st_size > 0:
+            return cand
+    ds_token = ds_id.lower()
+    for p in archivos_dir.iterdir():
+        if p.is_file() and not p.name.lower().endswith(".part") and ds_token in p.name.lower():
+            if p.stat().st_size > 0:
+                return p
+    return None
+
+
 def _read_existing_estado(estado_path: Path) -> dict[str, Any]:
     if not estado_path.exists():
         return {}
@@ -325,6 +345,11 @@ async def sync_cadit_source(
     archivos_dir.mkdir(parents=True, exist_ok=True)
     etl_dir.mkdir(parents=True, exist_ok=True)
 
+    if not check_only:
+        # Limpiar descargas parciales huérfanas de ejecuciones interrumpidas
+        for stale_part in archivos_dir.glob("*.part"):
+            stale_part.unlink(missing_ok=True)
+
     estado_path = etl_dir / "estado.json"
     prev_estado = _read_existing_estado(estado_path)
     prev_productos: dict[str, Any] = prev_estado.get("productos", {}) if isinstance(prev_estado.get("productos"), dict) else {}
@@ -362,13 +387,20 @@ async def sync_cadit_source(
         prev_p = prev_productos.get(ds_id, {}) if isinstance(prev_productos.get(ds_id), dict) else {}
         corte_descargado = prev_p.get("corte_descargado")
         corte_disponible = prev_p.get("corte_disponible")
+        expected_archivo = prev_p.get("archivo") if isinstance(prev_p.get("archivo"), str) else None
+        local_file = _find_local_dataset_file(archivos_dir, ds_id, expected_archivo)
         tuvo_error = False
         nota = prev_p.get("nota")
+
+        if corte_descargado and local_file is None:
+            corte_descargado = None
+            nota = f"Archivo local de {ds_id} no encontrado en Archivos/."
 
         try:
             meta = await client.get_metadata(domain, ds_id, include_preview=False)
             corte_disponible = _to_bogota_iso(meta.rows_updated_at) or corte_disponible
-            nota = None
+            if local_file is not None:
+                nota = None
         except Exception as exc:
             tuvo_error = True
             nota = f"Error consultando Socrata: {exc}"
@@ -392,6 +424,7 @@ async def sync_cadit_source(
             "estado": estado_ds,
             "nota": nota,
             "columnas": prev_p.get("columnas"),
+            "archivo": local_file.name if local_file is not None else expected_archivo,
         }
 
         if not check_only and not tuvo_error and (force or estado_ds in ("sin_descarga", "datos_nuevos")):
@@ -431,6 +464,7 @@ async def sync_cadit_source(
                             new_productos[ds_id]["estado"] = "al_dia"
                             new_productos[ds_id]["nota"] = None
                             new_productos[ds_id]["columnas"] = cols
+                            new_productos[ds_id]["archivo"] = downloaded_path.name
                             downloaded_files.append({
                                 "nombre": downloaded_path.name,
                                 "filas": valid_rows,

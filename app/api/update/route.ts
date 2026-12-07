@@ -126,21 +126,29 @@ async function runPostSyncDocGenerators(
 function getArchivosStatsSync(
   folderDir: string,
   customArchivosDir?: string
-): { hasFiles: boolean; latestMtime: Date | null } {
+): { hasFiles: boolean; latestMtime: Date | null; fileNames: Set<string> } {
   const archivosDir = customArchivosDir || path.join(folderDir, "Archivos");
-  if (!fs.existsSync(archivosDir)) return { hasFiles: false, latestMtime: null };
+  const fileNames = new Set<string>();
+  if (!fs.existsSync(archivosDir)) return { hasFiles: false, latestMtime: null, fileNames };
   let hasFiles = false;
   let latestMs = 0;
 
   function walk(dir: string) {
     const entries = fs.readdirSync(dir, { withFileTypes: true });
     for (const entry of entries) {
-      if (entry.name.startsWith(".") || entry.name.toLowerCase() === "desktop.ini" || entry.name.toLowerCase() === "thumbs.db") {
+      const lowerName = entry.name.toLowerCase();
+      if (
+        entry.name.startsWith(".") ||
+        lowerName === "desktop.ini" ||
+        lowerName === "thumbs.db" ||
+        lowerName.endsWith(".part")
+      ) {
         continue;
       }
       const fullPath = path.join(dir, entry.name);
       if (entry.isFile()) {
         hasFiles = true;
+        fileNames.add(lowerName);
         const st = fs.statSync(fullPath);
         if (st.mtimeMs > latestMs) latestMs = st.mtimeMs;
       } else if (entry.isDirectory()) {
@@ -152,9 +160,9 @@ function getArchivosStatsSync(
   try {
     walk(archivosDir);
   } catch {
-    return { hasFiles: false, latestMtime: null };
+    return { hasFiles: false, latestMtime: null, fileNames };
   }
-  return { hasFiles, latestMtime: latestMs > 0 ? new Date(latestMs) : null };
+  return { hasFiles, latestMtime: latestMs > 0 ? new Date(latestMs) : null, fileNames };
 }
 
 function readPendingFromEstadoJson(
@@ -165,7 +173,16 @@ function readPendingFromEstadoJson(
 ) {
   const folderDir = customMetaDir || path.join(basePath, folderName);
   const estadoPath = path.join(folderDir, "ETL", "estado.json");
-  const { hasFiles: hasArchivosData, latestMtime } = getArchivosStatsSync(folderDir, customArchivosDir);
+  const { hasFiles: hasArchivosData, latestMtime, fileNames } = getArchivosStatsSync(folderDir, customArchivosDir);
+  const socrataIdRegex = /^[a-z0-9]{4}-[a-z0-9]{4}$/i;
+  const hasLocalFileForProduct = (clave: string) => {
+    if (!socrataIdRegex.test(clave)) return true;
+    const token = clave.toLowerCase();
+    for (const fname of Array.from(fileNames)) {
+      if (fname.includes(token)) return true;
+    }
+    return false;
+  };
   if (!fs.existsSync(estadoPath)) {
     return { hasPendingUpdates: true, estadoDetalle: "sin_descarga", pendingItems: [], originLabel: "" };
   }
@@ -181,11 +198,11 @@ function readPendingFromEstadoJson(
       let corteDesc = prod?.corte_descargado ?? null;
       let nota = prod?.nota ?? null;
 
-      if (!hasArchivosData && st === "al_dia") {
+      if ((!hasArchivosData && st === "al_dia") || (st === "al_dia" && !hasLocalFileForProduct(clave))) {
         st = "sin_descarga";
         corteDesc = null;
-        nota = "No se encontraron archivos en Archivos/ (descarga eliminada o pendiente).";
-      } else if (hasArchivosData && latestMtime && st === "sin_descarga" && !corteDesc) {
+        nota = "Archivo local no encontrado en Archivos/ (descarga eliminada o pendiente).";
+      } else if (hasArchivosData && latestMtime && st === "sin_descarga" && !corteDesc && hasLocalFileForProduct(clave)) {
         corteDesc = `${latestMtime.toISOString().slice(0, 10)} (local)`;
         if (prod?.corte_disponible) {
           const dispDate = new Date(prod.corte_disponible);
@@ -459,13 +476,20 @@ export async function POST(request: NextRequest) {
         if (isCheck) cliArgs.push("--check-only");
       }
 
+      const socrataCfg = registryEntry?.extraction.strategy === "socrata" ? registryEntry.extraction : undefined;
+      const socrataTimeout = isCheckAllDatosAbiertos
+        ? (isCheck ? 300000 : 900000)
+        : isCheck
+          ? (socrataCfg?.checkTimeoutMs ?? socrataCfg?.timeoutMs ?? 180000)
+          : (socrataCfg?.syncTimeoutMs ?? socrataCfg?.timeoutMs ?? 900000);
+
       const folderName = getSourceFolderMap()[normalizedId];
       const fallbackMetaDir = !isCheckAllDatosAbiertos && folderName ? path.join(basePath, ...folderName.split("/")) : undefined;
       const { stdout, stderr, hadError } = await runExtractorCli({
         pythonBin,
         cliArgs,
         cwd: backendDir,
-        timeout: 180000,
+        timeout: socrataTimeout,
         metaDir: !isCheckAllDatosAbiertos ? (customMetaDir || fallbackMetaDir) : undefined,
         sourceLabel: label,
         isCheck,
