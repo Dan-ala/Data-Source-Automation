@@ -7,6 +7,7 @@ import { MobileSourceAccordion } from "@/components/MobileSourceAccordion";
 import { DocumentModal } from "@/components/DocumentModal";
 import { SubSourcesModal } from "@/components/SubSourcesModal";
 import { SyncConfirmModal, SyncConfirmData } from "@/components/SyncConfirmModal";
+import { AddSourceModal } from "@/components/AddSourceModal";
 import {
   CheckCircle2,
   AlertTriangle,
@@ -20,6 +21,7 @@ import {
   Info,
   Loader2,
   ListFilter,
+  Plus,
   X,
 } from "lucide-react";
 
@@ -562,6 +564,7 @@ export default function DashboardPage() {
 
   // Estado para el modal de sub-fuentes (ej. DANE)
   const [subSourcesModalSource, setSubSourcesModalSource] = useState<DataSource | null>(null);
+  const [addSourceModalOpen, setAddSourceModalOpen] = useState(false);
   const [checkingDatosAbiertos, setCheckingDatosAbiertos] = useState(false);
   const [syncConfirmData, setSyncConfirmData] = useState<SyncConfirmData | null>(null);
   const [confirmDownloading, setConfirmDownloading] = useState(false);
@@ -873,6 +876,16 @@ export default function DashboardPage() {
 
             {/* Acciones Rápidas */}
             <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setAddSourceModalOpen(true)}
+                className="bg-white/10 hover:bg-white/20 text-white font-semibold px-3 py-2 rounded-lg text-xs flex items-center gap-1.5 transition-all border border-white/20 active:scale-95 cursor-pointer"
+                title="Registrar una nueva fuente de datos desde la interfaz"
+              >
+                <Plus className="w-3.5 h-3.5 text-cadit-yellow" />
+                <span>Nueva Fuente</span>
+              </button>
+
               <button
                 type="button"
                 onClick={fetchSources}
@@ -1280,6 +1293,16 @@ export default function DashboardPage() {
         onClose={() => setModalConfig({ isOpen: false, type: null, source: null })}
         type={modalConfig.type}
         source={modalConfig.source}
+      />
+
+      {/* Modal para registrar una nueva fuente desde la interfaz */}
+      <AddSourceModal
+        isOpen={addSourceModalOpen}
+        onClose={() => setAddSourceModalOpen(false)}
+        onCreated={(msg) => {
+          setToast({ type: "success", message: msg });
+          fetchSources();
+        }}
       />
     </div>
   );

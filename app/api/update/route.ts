@@ -4,6 +4,7 @@ import path from "path";
 import fs from "fs";
 import util from "util";
 import { getCustomArchivosDir, getCustomMetaDir, getFuentesBasePath, getLandingBasePath, getTrazabilidadBasePath } from "@/lib/config";
+import { getCsvOnlyZipSources, getRegistryEntry, getSourceFolderMap } from "@/lib/sources-registry";
 
 const execFileAsync = util.promisify(execFile);
 
@@ -16,38 +17,16 @@ const execFileAsync = util.promisify(execFile);
  * 3. Para las demás fuentes, invoca `orquestador.py` mediante child_process.
  * 4. Retorna el resultado con timestamp actualizado y estado al Dashboard.
  */
-const DATOS_ABIERTOS_MAP: Record<string, string> = {
-  sineb: "SINEB",
-  patentes_sic: "PATENTES_SIC",
-  icetex: "ICETEX",
-  educacion_latam: "LATAM",
-  sena: "SENA",
-  mintic: "MINTIC",
-  rnt: "TURISMO",
-  planes_desarrollo: "PLANESDESARROLLO",
-  rues: "RUES",
-};
-
-const SOURCE_FOLDER_MAP: Record<string, string> = {
-  ole: "OLE",
-  convocatorias: "CONVOCATORIAS",
-  reps: "REPS",
-  terridata: "TerriData",
-  dane_aranceleria: "DANE/ARANCELERIA",
-  dane_pib: "DANE/PIB",
-  dane_geih: "DANE/GEIH",
-  dane_micronegocios: "DANE/MICRONEGOCIOS",
-  dane_pobreza: "DANE/POBREZA",
-  sineb: "SINEB",
-  patentes_sic: "PATENTES_SIC",
-  icetex: "ICETEX",
-  educacion_latam: "EducacionSuperiorLatam",
-  sena: "SENA",
-  mintic: "MINTIC",
-  rnt: "Registro Nacional Turismo",
-  planes_desarrollo: "PlanesDesarrollo",
-  rues: "RUES",
-};
+function resolvePythonBinForEnv(env: "system" | "backend_venv" | "ole_venv" | "conv_venv"): string {
+  if (env === "system") return "python";
+  const venvMap: Record<"backend_venv" | "ole_venv" | "conv_venv", string> = {
+    backend_venv: path.join(process.cwd(), "datos_abiertos_downloader", "backend", ".venv", "Scripts", "python.exe"),
+    ole_venv: path.join(process.cwd(), "extractores", "ole", ".venv", "Scripts", "python.exe"),
+    conv_venv: path.join(process.cwd(), "extractores", "convocatorias", ".venv", "Scripts", "python.exe"),
+  };
+  const candidate = venvMap[env];
+  return fs.existsSync(candidate) ? candidate : "python";
+}
 
 function resolvePythonWithPandas(): string {
   const candidates = [
@@ -60,19 +39,6 @@ function resolvePythonWithPandas(): string {
   }
   return "python";
 }
-
-const CSV_ONLY_ZIP_SOURCES = new Set([
-  "dane_geih",
-  "dane_micronegocios",
-  "dane_pobreza",
-  "dane_censo",
-  "estadisticas_vitales",
-  "saber_pro",
-  "saber_11",
-  "saber_tyt",
-  "pre_saber",
-  "saber_3_5_9",
-]);
 
 async function runPostSyncDocGenerators(
   basePath: string,
@@ -98,7 +64,7 @@ async function runPostSyncDocGenerators(
   if (fs.existsSync(zipScript) && fs.existsSync(archivosDir)) {
     try {
       const zipArgs = [zipScript, archivosDir];
-      if (sourceId && CSV_ONLY_ZIP_SOURCES.has(sourceId.toLowerCase())) {
+      if (sourceId && getCsvOnlyZipSources().has(sourceId.toLowerCase())) {
         zipArgs.push("--only-ext", ".csv");
       }
       const res = await execFileAsync(pythonBin, zipArgs, {
@@ -403,25 +369,14 @@ export async function POST(request: NextRequest) {
 
     const label = String(sourceName || sourceId);
     const normalizedId = String(sourceId || "").toLowerCase();
-    const isOle = normalizedId === "ole" || label.toLowerCase().includes("ole");
-    const isConvocatorias = normalizedId === "convocatorias";
-    const isReps = normalizedId === "reps";
-    const isTerridata = normalizedId === "terridata";
-    const DANE_SUB_MAP: Record<string, string> = {
-      dane_aranceleria: "aranceleria",
-      dane_pib: "pib",
-      dane_geih: "geih",
-      dane_micronegocios: "micronegocios",
-      dane_pobreza: "pobreza",
-    };
-    const daneSubKey = DANE_SUB_MAP[normalizedId];
+    const registryEntry = getRegistryEntry(normalizedId);
     const isCheckAllDatosAbiertos = normalizedId === "datos_abiertos_all" || sourceName === "DATOS_ABIERTOS_ALL";
-    const catalogKey = DATOS_ABIERTOS_MAP[normalizedId];
+    const catalogKey = registryEntry?.extraction.strategy === "socrata" ? registryEntry.extraction.catalogKey : undefined;
     const basePath = getFuentesBasePath();
 
     // Fase 2 (asíncrona desde UI): Generar Descripción General y Diccionario de Datos
     if (action === "docs") {
-      const folderName = SOURCE_FOLDER_MAP[normalizedId] || label;
+      const folderName = getSourceFolderMap()[normalizedId] || label;
       const customArchivosDir = getCustomArchivosDir(normalizedId);
       const customMetaDir = getCustomMetaDir(normalizedId);
       const docsOutput = await runPostSyncDocGenerators(basePath, folderName, customArchivosDir, customMetaDir, normalizedId);
@@ -432,220 +387,29 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // Flujo OLE en background usando su CLI existente (extractores/ole/main.py)
-    if (isOle) {
-      const oleDir = path.join(process.cwd(), "extractores", "ole");
-      const oleOutDir = getCustomArchivosDir("ole") || path.join(basePath, "OLE", "Archivos");
-      const oleMetaDir = getCustomMetaDir("ole") || path.join(basePath, "OLE");
-      const venvPython = path.join(oleDir, ".venv", "Scripts", "python.exe");
-      const pythonBin = fs.existsSync(venvPython) ? venvPython : "python";
-
-      const isCheck = action === "check";
-      const cliArgs = isCheck
-        ? ["main.py", "--verificar", "--output-dir", oleOutDir, "--meta-dir", oleMetaDir]
-        : ["main.py", "--cli", "--departamento", "Colombia", "--output-dir", oleOutDir, "--meta-dir", oleMetaDir];
-
-      const { stdout, stderr, hadError } = await runExtractorCli({
-        pythonBin,
-        cliArgs,
-        cwd: oleDir,
-        timeout: 180000,
-        metaDir: oleMetaDir,
-        sourceLabel: "OLE",
-        isCheck,
-      });
-
-      const preview = isCheck ? readPendingFromEstadoJson(basePath, "OLE", oleOutDir, oleMetaDir) : null;
-
-      return NextResponse.json({
-        status: hadError ? "warning" : "success",
-        message: isCheck
-          ? "Verificación de OLE completada."
-          : "Sincronización de OLE completada.",
-        output: stdout || stderr,
-        hadError,
-        docsPending: !isCheck && !hadError,
-        requiresConfirmation: isCheck && preview ? preview.hasPendingUpdates : false,
-        checkSummary: preview,
-        fecha: new Date().toLocaleString("es-CO", {
-          year: "numeric",
-          month: "2-digit",
-          day: "2-digit",
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: false,
-        }),
-      });
-    }
-
-    // Flujo CONVOCATORIAS (Minciencias) usando extractores/convocatorias/main.py
-    if (isConvocatorias) {
-      const convDir = path.join(process.cwd(), "extractores", "convocatorias");
-      const customArchivosDir = getCustomArchivosDir("convocatorias");
-      const metaDir = getCustomMetaDir("convocatorias") || path.join(basePath, "CONVOCATORIAS");
-      const venvPython = path.join(convDir, ".venv", "Scripts", "python.exe");
-      const pythonBin = fs.existsSync(venvPython) ? venvPython : "python";
-
-      const isCheck = action === "check";
-      const cliArgs = isCheck
-        ? ["main.py", "--verificar", "--fuentes-base", basePath]
-        : ["main.py", "--fuentes-base", basePath];
-      if (customArchivosDir) {
-        cliArgs.push("--archivos-dir", customArchivosDir, "--meta-dir", metaDir);
-      }
-
-      const { stdout, stderr, hadError } = await runExtractorCli({
-        pythonBin,
-        cliArgs,
-        cwd: convDir,
-        timeout: 300000,
-        metaDir,
-        sourceLabel: "CONVOCATORIAS",
-        isCheck,
-      });
-
-      const preview = isCheck ? readPendingFromEstadoJson(basePath, "CONVOCATORIAS", customArchivosDir, metaDir) : null;
-
-      return NextResponse.json({
-        status: hadError ? "warning" : "success",
-        message: isCheck
-          ? "Verificación de CONVOCATORIAS completada."
-          : "Sincronización de CONVOCATORIAS completada.",
-        output: stdout || stderr,
-        hadError,
-        docsPending: !isCheck && !hadError,
-        requiresConfirmation: isCheck && preview ? preview.hasPendingUpdates : false,
-        checkSummary: preview,
-        fecha: new Date().toLocaleString("es-CO", {
-          year: "numeric",
-          month: "2-digit",
-          day: "2-digit",
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: false,
-        }),
-      });
-    }
-
-    // Flujo REPS (MinSalud) usando extractores/reps/main.py (librería estándar, 7 archivos diarios)
-    if (isReps) {
-      const repsDir = path.join(process.cwd(), "extractores", "reps");
-      const customArchivosDir = getCustomArchivosDir("reps");
-      const metaDir = getCustomMetaDir("reps") || path.join(basePath, "REPS");
-      const isCheck = action === "check";
-      const cliArgs = isCheck
-        ? ["main.py", "--verificar", "--fuentes-base", basePath]
-        : ["main.py", "--fuentes-base", basePath];
-      if (customArchivosDir) {
-        cliArgs.push("--archivos-dir", customArchivosDir, "--meta-dir", metaDir);
-      }
-
-      const { stdout, stderr, hadError } = await runExtractorCli({
-        pythonBin: "python",
-        cliArgs,
-        cwd: repsDir,
-        timeout: isCheck ? 180000 : 1200000,
-        metaDir,
-        sourceLabel: "REPS",
-        isCheck,
-      });
-
-      const preview = isCheck ? readPendingFromEstadoJson(basePath, "REPS", customArchivosDir, metaDir) : null;
-
-      return NextResponse.json({
-        status: hadError ? "warning" : "success",
-        message: isCheck
-          ? "Verificación de REPS completada."
-          : "Sincronización de REPS completada.",
-        output: stdout || stderr,
-        hadError,
-        docsPending: !isCheck && !hadError,
-        requiresConfirmation: isCheck && preview ? preview.hasPendingUpdates : false,
-        checkSummary: preview,
-        fecha: new Date().toLocaleString("es-CO", {
-          year: "numeric",
-          month: "2-digit",
-          day: "2-digit",
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: false,
-        }),
-      });
-    }
-
-    // Flujo TerriData (DNP) usando extractores/terridata/main.py
-    if (isTerridata) {
-      const tdDir = path.join(process.cwd(), "extractores", "terridata");
-      const customArchivosDir = getCustomArchivosDir("terridata");
-      const metaDir = getCustomMetaDir("terridata") || path.join(basePath, "TerriData");
-      const isCheck = action === "check";
-      const cliArgs = isCheck
-        ? ["main.py", "--verificar", "--fuentes-base", basePath]
-        : ["main.py", "--fuentes-base", basePath];
-      if (customArchivosDir) {
-        cliArgs.push("--archivos-dir", customArchivosDir, "--meta-dir", metaDir);
-      }
-
-      const { stdout, stderr, hadError } = await runExtractorCli({
-        pythonBin: "python",
-        cliArgs,
-        cwd: tdDir,
-        timeout: isCheck ? 60000 : 600000,
-        metaDir,
-        sourceLabel: "TerriData",
-        isCheck,
-      });
-
-      const preview = isCheck ? readPendingFromEstadoJson(basePath, "TerriData", customArchivosDir, metaDir) : null;
-
-      return NextResponse.json({
-        status: hadError ? "warning" : "success",
-        message: isCheck
-          ? "Verificación de TerriData completada."
-          : "Sincronización de TerriData completada.",
-        output: stdout || stderr,
-        hadError,
-        docsPending: !isCheck && !hadError,
-        requiresConfirmation: isCheck && preview ? preview.hasPendingUpdates : false,
-        checkSummary: preview,
-        fecha: new Date().toLocaleString("es-CO", {
-          year: "numeric",
-          month: "2-digit",
-          day: "2-digit",
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: false,
-        }),
-      });
-    }
-
-    // Flujo DANE sub-fuentes (aranceleria, pib, geih, micronegocios) usando extractores/dane/main.py
-    if (daneSubKey) {
-      const daneDir = path.join(process.cwd(), "extractores", "dane");
-      const venvPython = path.join(process.cwd(), "datos_abiertos_downloader", "backend", ".venv", "Scripts", "python.exe");
-      const pythonBin = fs.existsSync(venvPython) ? venvPython : "python";
+    // Flujo unificado para extractores Python dedicados (OLE, Convocatorias, REPS, TerriData, DANE y futuros)
+    if (registryEntry?.extraction.strategy === "python_cli") {
+      const cfg = registryEntry.extraction;
       const customArchivosDir = getCustomArchivosDir(normalizedId);
-      const metaDir = getCustomMetaDir(normalizedId) || path.join(basePath, "DANE", daneSubKey.toUpperCase());
+      const fallbackMetaDir = path.join(basePath, ...registryEntry.folderName.split("/"));
+      const metaDir = getCustomMetaDir(normalizedId) || fallbackMetaDir;
       const isCheck = action === "check";
-      const cliArgs = isCheck
-        ? ["main.py", "--subfuente", daneSubKey, "--verificar", "--fuentes-base", basePath]
-        : ["main.py", "--subfuente", daneSubKey, "--fuentes-base", basePath];
-      if (customArchivosDir) {
-        cliArgs.push("--archivos-dir", customArchivosDir, "--meta-dir", metaDir);
-      }
+      const pythonBin = resolvePythonBinForEnv(cfg.pythonEnv);
+      const cliArgs = cfg.buildArgs({ basePath, archivosDir: customArchivosDir, metaDir }, isCheck);
 
       const { stdout, stderr, hadError } = await runExtractorCli({
         pythonBin,
         cliArgs,
-        cwd: daneDir,
-        timeout: isCheck ? 180000 : 600000,
+        cwd: path.join(process.cwd(), ...cfg.cwdSegments),
+        timeout: isCheck ? cfg.checkTimeoutMs : cfg.syncTimeoutMs,
         metaDir,
-        sourceLabel: label,
+        sourceLabel: registryEntry.label,
         isCheck,
       });
 
-      const folderName = SOURCE_FOLDER_MAP[normalizedId];
-      const preview = isCheck ? readPendingFromEstadoJson(basePath, folderName, customArchivosDir, metaDir) : null;
+      const preview = isCheck
+        ? readPendingFromEstadoJson(basePath, registryEntry.folderName, customArchivosDir, metaDir)
+        : null;
 
       return NextResponse.json({
         status: hadError ? "warning" : "success",
@@ -688,14 +452,14 @@ export async function POST(request: NextRequest) {
           getTrazabilidadBasePath()
         );
         if (isCheck) cliArgs.push("--check-only");
-      } else {
+      } else if (catalogKey) {
         cliArgs.push("--source", catalogKey);
         if (customArchivosDir) cliArgs.push("--archivos-dir", customArchivosDir);
         if (customMetaDir) cliArgs.push("--meta-dir", customMetaDir);
         if (isCheck) cliArgs.push("--check-only");
       }
 
-      const folderName = SOURCE_FOLDER_MAP[normalizedId];
+      const folderName = getSourceFolderMap()[normalizedId];
       const fallbackMetaDir = !isCheckAllDatosAbiertos && folderName ? path.join(basePath, ...folderName.split("/")) : undefined;
       const { stdout, stderr, hadError } = await runExtractorCli({
         pythonBin,
