@@ -425,6 +425,7 @@ def check_updates(outdir, modules=None, retries=3, on_progress=None, manifest_pa
             on_progress({"event": event, **payload})
 
     session = RepsSession(retries=retries)
+    session.timeout = 60
     emit("login_start")
     session.login()
     emit("login_ok")

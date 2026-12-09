@@ -5,6 +5,7 @@ import fs from "fs";
 import util from "util";
 import { getCustomArchivosDir, getCustomMetaDir, getFuentesBasePath, getLandingBasePath, getTrazabilidadBasePath } from "@/lib/config";
 import { getCsvOnlyZipSources, getRegistryEntry, getSourceFolderMap } from "@/lib/sources-registry";
+import { getJob, listActiveJobs, spawnCliProcess, startBackgroundJob } from "@/lib/job-runner";
 
 const execFileAsync = util.promisify(execFile);
 
@@ -347,26 +348,37 @@ async function runExtractorCli(opts: {
   sourceLabel: string;
   isCheck: boolean;
 }): Promise<{ stdout: string; stderr: string; hadError: boolean }> {
-  try {
-    const res = await execFileAsync(opts.pythonBin, opts.cliArgs, {
-      cwd: opts.cwd,
-      timeout: opts.timeout,
-    });
-    return { stdout: res.stdout, stderr: res.stderr, hadError: false };
-  } catch (err: any) {
-    const stdout = err.stdout || "";
-    const stderr = err.stderr || err.message || "";
-    if (opts.metaDir) {
-      const summary = summarizeCliError(err, stdout, stderr);
-      persistSourceFailure(
-        opts.metaDir,
-        opts.sourceLabel,
-        opts.isCheck ? "Verificación" : "Descarga",
-        summary
-      );
-    }
-    return { stdout, stderr, hadError: true };
+  const res = await spawnCliProcess({
+    pythonBin: opts.pythonBin,
+    cliArgs: opts.cliArgs,
+    cwd: opts.cwd,
+    timeout: opts.timeout,
+  });
+
+  if (res.hadError && opts.metaDir) {
+    const summary = res.timedOut
+      ? res.errorMessage
+      : summarizeCliError({ message: res.errorMessage }, res.stdout, res.stderr);
+    persistSourceFailure(
+      opts.metaDir,
+      opts.sourceLabel,
+      opts.isCheck ? "Verificación" : "Descarga",
+      summary
+    );
   }
+  return { stdout: res.stdout, stderr: res.stderr, hadError: res.hadError };
+}
+
+export async function GET(request: NextRequest) {
+  const jobId = request.nextUrl.searchParams.get("jobId");
+  if (jobId) {
+    const job = getJob(jobId);
+    if (!job) {
+      return NextResponse.json({ status: "error", message: "Trabajo no encontrado o expirado." }, { status: 404 });
+    }
+    return NextResponse.json({ job });
+  }
+  return NextResponse.json({ activeJobs: listActiveJobs() });
 }
 
 export async function POST(request: NextRequest) {
@@ -404,7 +416,7 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // Flujo unificado para extractores Python dedicados (OLE, Convocatorias, REPS, TerriData, DANE y futuros)
+    // Flujo unificado en segundo plano para extractores Python dedicados (OLE, Convocatorias, REPS, TerriData, DANE y futuros)
     if (registryEntry?.extraction.strategy === "python_cli") {
       const cfg = registryEntry.extraction;
       const customArchivosDir = getCustomArchivosDir(normalizedId);
@@ -414,42 +426,68 @@ export async function POST(request: NextRequest) {
       const pythonBin = resolvePythonBinForEnv(cfg.pythonEnv);
       const cliArgs = cfg.buildArgs({ basePath, archivosDir: customArchivosDir, metaDir }, isCheck);
 
-      const { stdout, stderr, hadError } = await runExtractorCli({
-        pythonBin,
-        cliArgs,
-        cwd: path.join(process.cwd(), ...cfg.cwdSegments),
-        timeout: isCheck ? cfg.checkTimeoutMs : cfg.syncTimeoutMs,
-        metaDir,
-        sourceLabel: registryEntry.label,
-        isCheck,
+      const job = startBackgroundJob({
+        sourceId: normalizedId,
+        sourceName: label,
+        action: isCheck ? "check" : "sync",
+        runner: async (setPhase) => {
+          const { stdout, stderr, hadError } = await runExtractorCli({
+            pythonBin,
+            cliArgs,
+            cwd: path.join(process.cwd(), ...cfg.cwdSegments),
+            timeout: isCheck ? cfg.checkTimeoutMs : cfg.syncTimeoutMs,
+            metaDir,
+            sourceLabel: registryEntry.label,
+            isCheck,
+          });
+
+          const preview = isCheck
+            ? readPendingFromEstadoJson(basePath, registryEntry.folderName, customArchivosDir, metaDir)
+            : null;
+
+          let docsCompleted = false;
+          if (!isCheck && !hadError) {
+            setPhase("docs");
+            await runPostSyncDocGenerators(basePath, registryEntry.folderName, customArchivosDir, metaDir, normalizedId);
+            docsCompleted = true;
+          }
+
+          return {
+            status: hadError ? "warning" : "success",
+            message: isCheck
+              ? `Verificación de ${label} completada.`
+              : `Sincronización de ${label} completada.`,
+            output: stdout || stderr,
+            hadError,
+            docsPending: false,
+            docsCompleted,
+            requiresConfirmation: isCheck && preview ? preview.hasPendingUpdates : false,
+            checkSummary: preview,
+            fecha: new Date().toLocaleString("es-CO", {
+              year: "numeric",
+              month: "2-digit",
+              day: "2-digit",
+              hour: "2-digit",
+              minute: "2-digit",
+              hour12: false,
+            }),
+          };
+        },
       });
 
-      const preview = isCheck
-        ? readPendingFromEstadoJson(basePath, registryEntry.folderName, customArchivosDir, metaDir)
-        : null;
-
-      return NextResponse.json({
-        status: hadError ? "warning" : "success",
-        message: isCheck
-          ? `Verificación de ${label} completada.`
-          : `Sincronización de ${label} completada.`,
-        output: stdout || stderr,
-        hadError,
-        docsPending: !isCheck && !hadError,
-        requiresConfirmation: isCheck && preview ? preview.hasPendingUpdates : false,
-        checkSummary: preview,
-        fecha: new Date().toLocaleString("es-CO", {
-          year: "numeric",
-          month: "2-digit",
-          day: "2-digit",
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: false,
-        }),
-      });
+      return NextResponse.json(
+        {
+          status: "running",
+          jobId: job.jobId,
+          phase: job.phase,
+          sourceId: job.sourceId,
+          action: job.action,
+        },
+        { status: 202 }
+      );
     }
 
-    // Flujo real de Datos Abiertos (individual o verificación global de las 9 fuentes)
+    // Flujo real de Datos Abiertos en segundo plano (individual o verificación global de las 9 fuentes)
     if (isCheckAllDatosAbiertos || catalogKey) {
       const backendDir = path.join(process.cwd(), "datos_abiertos_downloader", "backend");
       const venvPython = path.join(backendDir, ".venv", "Scripts", "python.exe");
@@ -485,40 +523,68 @@ export async function POST(request: NextRequest) {
 
       const folderName = getSourceFolderMap()[normalizedId];
       const fallbackMetaDir = !isCheckAllDatosAbiertos && folderName ? path.join(basePath, ...folderName.split("/")) : undefined;
-      const { stdout, stderr, hadError } = await runExtractorCli({
-        pythonBin,
-        cliArgs,
-        cwd: backendDir,
-        timeout: socrataTimeout,
-        metaDir: !isCheckAllDatosAbiertos ? (customMetaDir || fallbackMetaDir) : undefined,
-        sourceLabel: label,
-        isCheck,
-      });
-      const preview = !isCheckAllDatosAbiertos && isCheck && folderName
-        ? readPendingFromEstadoJson(basePath, folderName, customArchivosDir, customMetaDir)
-        : null;
 
-      return NextResponse.json({
-        status: hadError ? "warning" : "success",
-        message: isCheckAllDatosAbiertos
-          ? "Evaluación de las 9 fuentes de Datos Abiertos completada."
-          : isCheck
-            ? `Verificación de ${label} completada.`
-            : `Sincronización de ${label} completada.`,
-        output: stdout || stderr,
-        hadError,
-        docsPending: !isCheckAllDatosAbiertos && !isCheck && !hadError && Boolean(folderName),
-        requiresConfirmation: isCheck && preview ? preview.hasPendingUpdates : false,
-        checkSummary: preview,
-        fecha: new Date().toLocaleString("es-CO", {
-          year: "numeric",
-          month: "2-digit",
-          day: "2-digit",
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: false,
-        }),
+      const job = startBackgroundJob({
+        sourceId: isCheckAllDatosAbiertos ? "datos_abiertos_all" : normalizedId,
+        sourceName: label,
+        action: isCheck ? "check" : "sync",
+        runner: async (setPhase) => {
+          const { stdout, stderr, hadError } = await runExtractorCli({
+            pythonBin,
+            cliArgs,
+            cwd: backendDir,
+            timeout: socrataTimeout,
+            metaDir: !isCheckAllDatosAbiertos ? (customMetaDir || fallbackMetaDir) : undefined,
+            sourceLabel: label,
+            isCheck,
+          });
+
+          const preview = !isCheckAllDatosAbiertos && isCheck && folderName
+            ? readPendingFromEstadoJson(basePath, folderName, customArchivosDir, customMetaDir)
+            : null;
+
+          let docsCompleted = false;
+          if (!isCheckAllDatosAbiertos && !isCheck && !hadError && folderName) {
+            setPhase("docs");
+            await runPostSyncDocGenerators(basePath, folderName, customArchivosDir, customMetaDir, normalizedId);
+            docsCompleted = true;
+          }
+
+          return {
+            status: hadError ? "warning" : "success",
+            message: isCheckAllDatosAbiertos
+              ? "Evaluación de las 9 fuentes de Datos Abiertos completada."
+              : isCheck
+                ? `Verificación de ${label} completada.`
+                : `Sincronización de ${label} completada.`,
+            output: stdout || stderr,
+            hadError,
+            docsPending: false,
+            docsCompleted,
+            requiresConfirmation: isCheck && preview ? preview.hasPendingUpdates : false,
+            checkSummary: preview,
+            fecha: new Date().toLocaleString("es-CO", {
+              year: "numeric",
+              month: "2-digit",
+              day: "2-digit",
+              hour: "2-digit",
+              minute: "2-digit",
+              hour12: false,
+            }),
+          };
+        },
       });
+
+      return NextResponse.json(
+        {
+          status: "running",
+          jobId: job.jobId,
+          phase: job.phase,
+          sourceId: job.sourceId,
+          action: job.action,
+        },
+        { status: 202 }
+      );
     }
 
     // Bloqueo para otras fuentes con estado.json que no sean Datos Abiertos

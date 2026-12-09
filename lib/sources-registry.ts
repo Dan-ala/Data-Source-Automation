@@ -620,7 +620,7 @@ export const SOURCES_REGISTRY: SourceRegistryEntry[] = [
     description: "Prestadores de salud habilitados, sedes, capacidad instalada y demanda de talento en ciencias de la salud.",
     recordsCount: 78000,
     landingRelPath: path.join("servicios", "reps", "reps"),
-    extraction: buildStandardExtractorStrategy(["extractores", "reps"], "system", 180000, 1200000),
+    extraction: buildStandardExtractorStrategy(["extractores", "reps"], "system", 360000, 1200000),
   },
   {
     id: "rnt",

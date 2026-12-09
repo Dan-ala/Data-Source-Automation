@@ -594,8 +594,106 @@ export default function DashboardPage() {
     }
   };
 
+  const pollBackgroundJob = (jobId: string): Promise<any> => {
+    return new Promise((resolve, reject) => {
+      let stopped = false;
+      let timer: ReturnType<typeof setTimeout> | null = null;
+
+      const cleanup = () => {
+        stopped = true;
+        if (timer) clearTimeout(timer);
+        document.removeEventListener("visibilitychange", onVisibilityChange);
+      };
+
+      const checkOnce = async () => {
+        if (stopped) return;
+        try {
+          const res = await fetch(`/api/update?jobId=${encodeURIComponent(jobId)}`, {
+            cache: "no-store",
+          });
+          if (res.status === 404) {
+            cleanup();
+            reject(new Error("El proceso en segundo plano expiró o el servidor fue reiniciado."));
+            return;
+          }
+          if (res.ok) {
+            const payload = await res.json();
+            const job = payload?.job;
+            if (job?.phase === "done") {
+              cleanup();
+              resolve(job.resultPayload || { status: "warning", hadError: true, message: "Proceso finalizado sin respuesta." });
+              return;
+            }
+          }
+        } catch {
+          // Si el celular acaba de despertar o cambió de app, reintenta en el próximo ciclo
+        }
+        if (!stopped) {
+          timer = setTimeout(checkOnce, 2500);
+        }
+      };
+
+      const onVisibilityChange = () => {
+        if (document.visibilityState === "visible" && !stopped) {
+          if (timer) clearTimeout(timer);
+          void checkOnce();
+        }
+      };
+
+      document.addEventListener("visibilitychange", onVisibilityChange);
+      timer = setTimeout(checkOnce, 1500);
+    });
+  };
+
   useEffect(() => {
     fetchSources();
+
+    // Reanudar seguimiento si hay procesos corriendo en el servidor (ej. tras cerrar Safari o cambiar de app)
+    fetch("/api/update", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload) => {
+        const activeJobs = Array.isArray(payload?.activeJobs) ? payload.activeJobs : [];
+        for (const job of activeJobs) {
+          if (job.sourceId === "datos_abiertos_all") {
+            setCheckingDatosAbiertos(true);
+            pollBackgroundJob(job.jobId)
+              .then(async (resData) => {
+                await fetchSources();
+                setToast({
+                  message:
+                    resData?.status === "warning"
+                      ? "Verificación completada con algunos fallos. Revisa el indicador de Fallos."
+                      : "Las 9 fuentes de Datos Abiertos fueron evaluadas en tiempo real.",
+                  type: resData?.status === "warning" ? "error" : "success",
+                });
+              })
+              .catch(() => {})
+              .finally(() => {
+                setCheckingDatosAbiertos(false);
+                setTimeout(() => setToast(null), 4500);
+              });
+          } else if (job.sourceId) {
+            setUpdatingSources((prev) => ({ ...prev, [job.sourceId]: true }));
+            pollBackgroundJob(job.jobId)
+              .then(async (resData) => {
+                await fetchSources();
+                setToast({
+                  message:
+                    resData?.status === "warning"
+                      ? `${job.sourceName} finalizó con alertas/fallos. Revisa la sección de Fallos.`
+                      : `¡${job.sourceName} actualizado en segundo plano!`,
+                  type: resData?.status === "warning" ? "error" : "success",
+                });
+              })
+              .catch(() => {})
+              .finally(() => {
+                setUpdatingSources((prev) => ({ ...prev, [job.sourceId]: false }));
+                setTimeout(() => setToast(null), 4500);
+              });
+          }
+        }
+      })
+      .catch(() => {});
   }, []);
 
   // Manejador del flujo de verificación previa -> confirmación -> descarga
@@ -613,7 +711,11 @@ export default function DashboardPage() {
         }),
       });
 
-      const data = await response.json();
+      let data = await response.json();
+
+      if (response.ok && data.status === "running" && data.jobId) {
+        data = await pollBackgroundJob(data.jobId);
+      }
 
       if (response.ok && data.status === "not_automated") {
         setToast({
@@ -668,7 +770,10 @@ export default function DashboardPage() {
           action: "sync",
         }),
       });
-      const data = await response.json();
+      let data = await response.json();
+      if (response.ok && data.status === "running" && data.jobId) {
+        data = await pollBackgroundJob(data.jobId);
+      }
       await fetchSources();
 
       if (response.ok && data.status === "not_automated") {
@@ -682,7 +787,13 @@ export default function DashboardPage() {
         setSyncConfirmData(null);
         setConfirmCompleted(false);
 
-        if (data.docsPending && data.status === "success") {
+        if (data.docsCompleted && data.status === "success") {
+          setToast({
+            message: `¡${source.name} todo al día! Descarga, Descripción General y Diccionario actualizados.`,
+            type: "success",
+          });
+          setTimeout(() => setToast(null), 5000);
+        } else if (data.docsPending && data.status === "success") {
           setToast({
             message: `${source.name} descargado. Generando Descripción General y Diccionario de Datos en segundo plano...`,
             type: "info",
@@ -755,7 +866,10 @@ export default function DashboardPage() {
           action: "check",
         }),
       });
-      const data = await response.json();
+      let data = await response.json();
+      if (response.ok && data.status === "running" && data.jobId) {
+        data = await pollBackgroundJob(data.jobId);
+      }
       await fetchSources();
       if (response.ok) {
         setToast({
