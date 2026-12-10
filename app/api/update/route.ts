@@ -6,6 +6,7 @@ import util from "util";
 import { getCustomArchivosDir, getCustomMetaDir, getFuentesBasePath, getLandingBasePath, getTrazabilidadBasePath } from "@/lib/config";
 import { getCsvOnlyZipSources, getRegistryEntry, getSourceFolderMap } from "@/lib/sources-registry";
 import { getJob, listActiveJobs, spawnCliProcess, startBackgroundJob } from "@/lib/job-runner";
+import { sendPushToAll } from "@/lib/web-push";
 
 const execFileAsync = util.promisify(execFile);
 
@@ -431,6 +432,14 @@ export async function POST(request: NextRequest) {
         sourceName: label,
         action: isCheck ? "check" : "sync",
         runner: async (setPhase) => {
+          if (!isCheck) {
+            void sendPushToAll({
+              title: `Descargando ${label}`,
+              body: "Sincronización iniciada en segundo plano.",
+              tag: `dsa-${normalizedId}`,
+            });
+          }
+
           const { stdout, stderr, hadError } = await runExtractorCli({
             pythonBin,
             cliArgs,
@@ -446,10 +455,49 @@ export async function POST(request: NextRequest) {
             : null;
 
           let docsCompleted = false;
-          if (!isCheck && !hadError) {
+          if (isCheck) {
+            if (hadError) {
+              void sendPushToAll({
+                title: `Error al verificar ${label}`,
+                body: "Revisa el detalle en la sección Con Fallo.",
+                tag: `dsa-${normalizedId}`,
+              });
+            } else if (preview?.hasPendingUpdates) {
+              const count = preview.pendingItems.length;
+              void sendPushToAll({
+                title: `${label} lista para descargar`,
+                body: count > 0
+                  ? `${count} elemento(s) pendiente(s). Abre DSA para confirmar la descarga.`
+                  : "Hay nueva data disponible. Abre DSA para confirmar la descarga.",
+                tag: `dsa-${normalizedId}`,
+              });
+            } else {
+              void sendPushToAll({
+                title: `${label} al día`,
+                body: "No hay nueva data pendiente por descargar.",
+                tag: `dsa-${normalizedId}`,
+              });
+            }
+          } else if (hadError) {
+            void sendPushToAll({
+              title: `Fallo al descargar ${label}`,
+              body: "Revisa el detalle en la sección Con Fallo.",
+              tag: `dsa-${normalizedId}`,
+            });
+          } else {
+            void sendPushToAll({
+              title: `${label} descargada`,
+              body: "Generando Descripción General y Diccionario de Datos...",
+              tag: `dsa-${normalizedId}`,
+            });
             setPhase("docs");
             await runPostSyncDocGenerators(basePath, registryEntry.folderName, customArchivosDir, metaDir, normalizedId);
             docsCompleted = true;
+            void sendPushToAll({
+              title: `¡${label} lista y al día!`,
+              body: "Descarga, Descripción General y Diccionario actualizados.",
+              tag: `dsa-${normalizedId}`,
+            });
           }
 
           return {
@@ -529,6 +577,14 @@ export async function POST(request: NextRequest) {
         sourceName: label,
         action: isCheck ? "check" : "sync",
         runner: async (setPhase) => {
+          if (!isCheck && !isCheckAllDatosAbiertos) {
+            void sendPushToAll({
+              title: `Descargando ${label}`,
+              body: "Sincronización iniciada en segundo plano.",
+              tag: `dsa-${normalizedId}`,
+            });
+          }
+
           const { stdout, stderr, hadError } = await runExtractorCli({
             pythonBin,
             cliArgs,
@@ -544,10 +600,54 @@ export async function POST(request: NextRequest) {
             : null;
 
           let docsCompleted = false;
-          if (!isCheckAllDatosAbiertos && !isCheck && !hadError && folderName) {
+          if (isCheckAllDatosAbiertos) {
+            void sendPushToAll({
+              title: hadError ? "Evaluación Datos Abiertos con alertas" : "Datos Abiertos evaluados",
+              body: hadError
+                ? "Algunas fuentes presentaron fallos. Revisa el tablero."
+                : "Las 9 fuentes de Datos Abiertos fueron evaluadas.",
+              tag: "dsa-datos-abiertos-all",
+            });
+          } else if (isCheck) {
+            if (hadError) {
+              void sendPushToAll({
+                title: `Error al verificar ${label}`,
+                body: "Revisa el detalle en la sección Con Fallo.",
+                tag: `dsa-${normalizedId}`,
+              });
+            } else if (preview?.hasPendingUpdates) {
+              void sendPushToAll({
+                title: `${label} lista para descargar`,
+                body: "Hay nueva data disponible. Abre DSA para confirmar la descarga.",
+                tag: `dsa-${normalizedId}`,
+              });
+            } else {
+              void sendPushToAll({
+                title: `${label} al día`,
+                body: "No hay nueva data pendiente por descargar.",
+                tag: `dsa-${normalizedId}`,
+              });
+            }
+          } else if (hadError) {
+            void sendPushToAll({
+              title: `Fallo al descargar ${label}`,
+              body: "Revisa el detalle en la sección Con Fallo.",
+              tag: `dsa-${normalizedId}`,
+            });
+          } else if (folderName) {
+            void sendPushToAll({
+              title: `${label} descargada`,
+              body: "Generando Descripción General y Diccionario de Datos...",
+              tag: `dsa-${normalizedId}`,
+            });
             setPhase("docs");
             await runPostSyncDocGenerators(basePath, folderName, customArchivosDir, customMetaDir, normalizedId);
             docsCompleted = true;
+            void sendPushToAll({
+              title: `¡${label} lista y al día!`,
+              body: "Descarga, Descripción General y Diccionario actualizados.",
+              tag: `dsa-${normalizedId}`,
+            });
           }
 
           return {

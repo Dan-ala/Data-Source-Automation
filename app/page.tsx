@@ -22,6 +22,8 @@ import {
   Loader2,
   ListFilter,
   Plus,
+  Bell,
+  BellRing,
   X,
 } from "lucide-react";
 
@@ -565,6 +567,8 @@ export default function DashboardPage() {
   // Estado para el modal de sub-fuentes (ej. DANE)
   const [subSourcesModalSource, setSubSourcesModalSource] = useState<DataSource | null>(null);
   const [addSourceModalOpen, setAddSourceModalOpen] = useState(false);
+  const [pushEnabled, setPushEnabled] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
   const [checkingDatosAbiertos, setCheckingDatosAbiertos] = useState(false);
   const [syncConfirmData, setSyncConfirmData] = useState<SyncConfirmData | null>(null);
   const [confirmDownloading, setConfirmDownloading] = useState(false);
@@ -648,6 +652,19 @@ export default function DashboardPage() {
   useEffect(() => {
     fetchSources();
 
+    // Registrar Service Worker para PWA y Web Push
+    if (typeof window !== "undefined" && "serviceWorker" in navigator) {
+      navigator.serviceWorker
+        .register("/sw.js")
+        .then(async (reg) => {
+          if ("PushManager" in window) {
+            const existingSub = await reg.pushManager.getSubscription();
+            setPushEnabled(Boolean(existingSub));
+          }
+        })
+        .catch(() => {});
+    }
+
     // Reanudar seguimiento si hay procesos corriendo en el servidor (ej. tras cerrar Safari o cambiar de app)
     fetch("/api/update", { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
@@ -695,6 +712,96 @@ export default function DashboardPage() {
       })
       .catch(() => {});
   }, []);
+
+  const urlBase64ToUint8Array = (base64String: string) => {
+    const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+    const rawData = window.atob(base64);
+    const outputArray = new Uint8Array(rawData.length);
+    for (let i = 0; i < rawData.length; ++i) {
+      outputArray[i] = rawData.charCodeAt(i);
+    }
+    return outputArray;
+  };
+
+  const handleTogglePush = async () => {
+    if (typeof window === "undefined") return;
+    if (!window.isSecureContext) {
+      setToast({
+        message:
+          "Web Push en móvil requiere HTTPS (túnel o certificado). En localhost ya funciona directo.",
+        type: "error",
+      });
+      setTimeout(() => setToast(null), 5000);
+      return;
+    }
+    if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+      setToast({
+        message: "Este navegador no soporta notificaciones Web Push (en iPhone agrégala primero a pantalla de inicio).",
+        type: "error",
+      });
+      setTimeout(() => setToast(null), 5000);
+      return;
+    }
+
+    setPushBusy(true);
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const existing = await reg.pushManager.getSubscription();
+
+      if (existing) {
+        await fetch("/api/push", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ endpoint: existing.endpoint }),
+        });
+        await existing.unsubscribe();
+        setPushEnabled(false);
+        setToast({ message: "Notificaciones push desactivadas.", type: "info" });
+        return;
+      }
+
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") {
+        setToast({
+          message: "Permiso de notificaciones denegado en el navegador.",
+          type: "error",
+        });
+        return;
+      }
+
+      const keyRes = await fetch("/api/push", { cache: "no-store" });
+      const { publicKey } = await keyRes.json();
+      const subscription = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(publicKey),
+      });
+
+      const saveRes = await fetch("/api/push", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ subscription }),
+      });
+
+      if (!saveRes.ok) {
+        throw new Error("No se pudo registrar la suscripción en el servidor.");
+      }
+
+      setPushEnabled(true);
+      setToast({
+        message: "¡Notificaciones activadas! Recibirás avisos de verificación, descarga y errores.",
+        type: "success",
+      });
+    } catch (err: any) {
+      setToast({
+        message: err?.message || "Error al configurar notificaciones push.",
+        type: "error",
+      });
+    } finally {
+      setPushBusy(false);
+      setTimeout(() => setToast(null), 4500);
+    }
+  };
 
   // Manejador del flujo de verificación previa -> confirmación -> descarga
   const handleUpdateSource = async (source: DataSource) => {
@@ -990,6 +1097,25 @@ export default function DashboardPage() {
 
             {/* Acciones Rápidas */}
             <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleTogglePush}
+                disabled={pushBusy}
+                className={`font-semibold px-3 py-2 rounded-lg text-xs flex items-center gap-1.5 transition-all border active:scale-95 cursor-pointer ${
+                  pushEnabled
+                    ? "bg-emerald-500/20 hover:bg-emerald-500/30 text-white border-emerald-300/40"
+                    : "bg-white/10 hover:bg-white/20 text-white border-white/20"
+                }`}
+                title={pushEnabled ? "Notificaciones push activas (clic para desactivar)" : "Activar notificaciones push en este dispositivo"}
+              >
+                {pushEnabled ? (
+                  <BellRing className="w-3.5 h-3.5 text-cadit-yellow" />
+                ) : (
+                  <Bell className="w-3.5 h-3.5 text-white/90" />
+                )}
+                <span>{pushEnabled ? "Avisos activos" : "Notificaciones"}</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => setAddSourceModalOpen(true)}

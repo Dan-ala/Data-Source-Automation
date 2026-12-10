@@ -104,3 +104,7 @@ __pycache__/
 *.pyc
 *.log
 
+
+# Web Push VAPID keys y suscripciones locales
+config/vapid-keys.json
+config/push-subscriptions.json
