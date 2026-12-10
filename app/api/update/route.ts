@@ -4,6 +4,7 @@ import path from "path";
 import fs from "fs";
 import util from "util";
 import { getCustomArchivosDir, getCustomMetaDir, getFuentesBasePath, getLandingBasePath, getTrazabilidadBasePath } from "@/lib/config";
+import { getArchivosStatsSync, hasLocalFileForProduct } from "@/lib/archivos-utils";
 import { getCsvOnlyZipSources, getRegistryEntry, getSourceFolderMap } from "@/lib/sources-registry";
 import { getJob, listActiveJobs, spawnCliProcess, startBackgroundJob } from "@/lib/job-runner";
 import { sendPushToAll } from "@/lib/web-push";
@@ -125,48 +126,6 @@ async function runPostSyncDocGenerators(
   return logs.join("\n");
 }
 
-function getArchivosStatsSync(
-  folderDir: string,
-  customArchivosDir?: string
-): { hasFiles: boolean; latestMtime: Date | null; fileNames: Set<string> } {
-  const archivosDir = customArchivosDir || path.join(folderDir, "Archivos");
-  const fileNames = new Set<string>();
-  if (!fs.existsSync(archivosDir)) return { hasFiles: false, latestMtime: null, fileNames };
-  let hasFiles = false;
-  let latestMs = 0;
-
-  function walk(dir: string) {
-    const entries = fs.readdirSync(dir, { withFileTypes: true });
-    for (const entry of entries) {
-      const lowerName = entry.name.toLowerCase();
-      if (
-        entry.name.startsWith(".") ||
-        lowerName === "desktop.ini" ||
-        lowerName === "thumbs.db" ||
-        lowerName.endsWith(".part")
-      ) {
-        continue;
-      }
-      const fullPath = path.join(dir, entry.name);
-      if (entry.isFile()) {
-        hasFiles = true;
-        fileNames.add(lowerName);
-        const st = fs.statSync(fullPath);
-        if (st.mtimeMs > latestMs) latestMs = st.mtimeMs;
-      } else if (entry.isDirectory()) {
-        walk(fullPath);
-      }
-    }
-  }
-
-  try {
-    walk(archivosDir);
-  } catch {
-    return { hasFiles: false, latestMtime: null, fileNames };
-  }
-  return { hasFiles, latestMtime: latestMs > 0 ? new Date(latestMs) : null, fileNames };
-}
-
 function readPendingFromEstadoJson(
   basePath: string,
   folderName: string,
@@ -176,15 +135,6 @@ function readPendingFromEstadoJson(
   const folderDir = customMetaDir || path.join(basePath, folderName);
   const estadoPath = path.join(folderDir, "ETL", "estado.json");
   const { hasFiles: hasArchivosData, latestMtime, fileNames } = getArchivosStatsSync(folderDir, customArchivosDir);
-  const socrataIdRegex = /^[a-z0-9]{4}-[a-z0-9]{4}$/i;
-  const hasLocalFileForProduct = (clave: string) => {
-    if (!socrataIdRegex.test(clave)) return true;
-    const token = clave.toLowerCase();
-    for (const fname of Array.from(fileNames)) {
-      if (fname.includes(token)) return true;
-    }
-    return false;
-  };
   if (!fs.existsSync(estadoPath)) {
     return { hasPendingUpdates: true, estadoDetalle: "sin_descarga", pendingItems: [], originLabel: "" };
   }
@@ -200,11 +150,11 @@ function readPendingFromEstadoJson(
       let corteDesc = prod?.corte_descargado ?? null;
       let nota = prod?.nota ?? null;
 
-      if ((!hasArchivosData && st === "al_dia") || (st === "al_dia" && !hasLocalFileForProduct(clave))) {
+      if ((!hasArchivosData && st === "al_dia") || (st === "al_dia" && !hasLocalFileForProduct(clave, fileNames))) {
         st = "sin_descarga";
         corteDesc = null;
         nota = "Archivo local no encontrado en Archivos/ (descarga eliminada o pendiente).";
-      } else if (hasArchivosData && latestMtime && st === "sin_descarga" && !corteDesc && hasLocalFileForProduct(clave)) {
+      } else if (hasArchivosData && latestMtime && st === "sin_descarga" && !corteDesc && hasLocalFileForProduct(clave, fileNames)) {
         corteDesc = `${latestMtime.toISOString().slice(0, 10)} (local)`;
         if (prod?.corte_disponible) {
           const dispDate = new Date(prod.corte_disponible);

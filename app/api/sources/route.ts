@@ -3,6 +3,7 @@ import fs from "fs/promises";
 import path from "path";
 import { DataSource, SourceStatus, ProductoEstado, UltimoErrorVerificacion, SubSourceItem, ExecutionSummary, ImpactMetrics } from "@/types/source";
 import { getCustomArchivosDir, getCustomMetaDir, getFuentesBasePath, getLandingBasePath, getTrazabilidadBasePath } from "@/lib/config";
+import { getArchivosStats, hasLocalFileForProduct } from "@/lib/archivos-utils";
 import {
   CustomSourceDefinition,
   FRENTE_COLOR_MAP,
@@ -101,50 +102,6 @@ async function inspectFolderMetadata(folderPath: string): Promise<{
   }
 
   return { hasDiccionario, hasLeeme, filesCount, lastUpdated, status };
-}
-
-async function getArchivosStats(
-  folderPath: string,
-  customArchivosDir?: string
-): Promise<{ hasFiles: boolean; latestMtime: Date | null; fileCount: number; fileNames: Set<string> }> {
-  const archivosDir = customArchivosDir || path.join(folderPath, "Archivos");
-  let hasFiles = false;
-  let latestMs = 0;
-  let fileCount = 0;
-  const fileNames = new Set<string>();
-
-  async function walkArchivos(dir: string) {
-    const entries = await fs.readdir(dir, { withFileTypes: true });
-    for (const entry of entries) {
-      const lowerName = entry.name.toLowerCase();
-      if (
-        entry.name.startsWith(".") ||
-        lowerName === "desktop.ini" ||
-        lowerName === "thumbs.db" ||
-        lowerName.endsWith(".part")
-      ) {
-        continue;
-      }
-      const fullPath = path.join(dir, entry.name);
-      if (entry.isFile()) {
-        hasFiles = true;
-        fileCount++;
-        fileNames.add(entry.name.toLowerCase());
-        const st = await fs.stat(fullPath);
-        if (st.mtimeMs > latestMs) latestMs = st.mtimeMs;
-      } else if (entry.isDirectory()) {
-        await walkArchivos(fullPath);
-      }
-    }
-  }
-
-  try {
-    await walkArchivos(archivosDir);
-  } catch {
-    return { hasFiles: false, latestMtime: null, fileCount: 0, fileNames };
-  }
-
-  return { hasFiles, latestMtime: latestMs > 0 ? new Date(latestMs) : null, fileCount, fileNames };
 }
 
 async function readEjecucionesSummary(folderPath: string): Promise<ExecutionSummary | undefined> {
@@ -318,15 +275,9 @@ export async function GET() {
       } else if (archivosStats.hasFiles && archivosStats.latestMtime && productos && productos.length > 0) {
         const localDateLabel = `${archivosStats.latestMtime.toISOString().slice(0, 10)} (local)`;
         let changed = false;
-        const socrataIdRegex = /^[a-z0-9]{4}-[a-z0-9]{4}$/i;
-        const hasLocalFileForProduct = (prId?: string) => {
-          if (!prId || !socrataIdRegex.test(prId)) return true;
-          const token = prId.toLowerCase();
-          return Array.from(archivosStats.fileNames).some((fname) => fname.includes(token));
-        };
 
         productos = productos.map((pr) => {
-          if (pr.estado === "al_dia" && !hasLocalFileForProduct(pr.clave)) {
+          if (pr.estado === "al_dia" && !hasLocalFileForProduct(pr.clave, archivosStats.fileNames)) {
             changed = true;
             return {
               ...pr,
@@ -335,7 +286,7 @@ export async function GET() {
             };
           }
           if (pr.estado === "sin_descarga" && !pr.corte_descargado) {
-            if (!hasLocalFileForProduct(pr.clave)) {
+            if (!hasLocalFileForProduct(pr.clave, archivosStats.fileNames)) {
               return pr;
             }
             if (pr.nota && pr.nota.toLowerCase().startsWith("falta ")) {
